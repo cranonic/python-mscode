@@ -1,0 +1,434 @@
+{
+  "If Main": {
+    "prefix": "main",
+    "body": [
+      "if __name__ == '__main__':",
+      "\t${1:main()}"
+    ],
+    "description": "if __name__ == '__main__'"
+  },
+  "Print Statement": {
+    "prefix": "pr",
+    "body": ["print(${1:value})"],
+    "description": "Print to console"
+  },
+  "Print f-string": {
+    "prefix": "prf",
+    "body": ["print(f\"${1:text} {${2:var}}\")"],
+    "description": "Print an f-string"
+  },
+  "Define Function": {
+    "prefix": "def",
+    "body": [
+      "def ${1:func_name}(${2:args}) -> ${3:return_type}:",
+      "\t\"\"\"${4:Docstring}\"\"\"",
+      "\t${5:pass}"
+    ],
+    "description": "Define a function with type hints"
+  },
+  "Define Async Function": {
+    "prefix": "adef",
+    "body": [
+      "async def ${1:func_name}(${2:args}):",
+      "\t\"\"\"${3:Docstring}\"\"\"",
+      "\t${4:pass}"
+    ],
+    "description": "Define an async function"
+  },
+  "For Loop": {
+    "prefix": "for",
+    "body": [
+      "for ${1:item} in ${2:iterable}:",
+      "\t${3:pass}"
+    ],
+    "description": "For loop over an iterable"
+  },
+  "For Loop with Enumerate": {
+    "prefix": "fore",
+    "body": [
+      "for ${1:index}, ${2:item} in enumerate(${3:iterable}):",
+      "\t${4:pass}"
+    ],
+    "description": "For loop using enumerate"
+  },
+  "While Loop": {
+    "prefix": "while",
+    "body": [
+      "while ${1:condition}:",
+      "\t${2:pass}"
+    ],
+    "description": "While loop"
+  },
+  "If Statement": {
+    "prefix": "if",
+    "body": [
+      "if ${1:condition}:",
+      "\t${2:pass}"
+    ],
+    "description": "If statement"
+  },
+  "If/Else Statement": {
+    "prefix": "ife",
+    "body": [
+      "if ${1:condition}:",
+      "\t${2:pass}",
+      "else:",
+      "\t${3:pass}"
+    ],
+    "description": "If/Else statement"
+  },
+  "If/Elif/Else Statement": {
+    "prefix": "ifee",
+    "body": [
+      "if ${1:condition}:",
+      "\t${2:pass}",
+      "elif ${3:condition}:",
+      "\t${4:pass}",
+      "else:",
+      "\t${5:pass}"
+    ],
+    "description": "If/Elif/Else statement"
+  },
+  "List Comprehension": {
+    "prefix": "lc",
+    "body": ["[${1:item} for ${2:item} in ${3:iterable} if ${4:condition}]"],
+    "description": "List comprehension"
+  },
+  "Dictionary Comprehension": {
+    "prefix": "dc",
+    "body": ["{${1:key}: ${2:value} for ${3:item} in ${4:iterable}}"],
+    "description": "Dictionary comprehension"
+  },
+  "Set Comprehension": {
+    "prefix": "sc",
+    "body": ["{${1:item} for ${2:item} in ${3:iterable}}"],
+    "description": "Set comprehension"
+  },
+  "Define Class": {
+    "prefix": "class",
+    "body": [
+      "class ${1:ClassName}:",
+      "\t\"\"\"${2:Docstring}\"\"\"",
+      "\tdef __init__(self, ${3:args}):",
+      "\t\t${4:pass}"
+    ],
+    "description": "Define a class with __init__"
+  },
+  "Define Dataclass": {
+    "prefix": "dataclass",
+    "body": [
+      "from dataclasses import dataclass",
+      "",
+      "@dataclass",
+      "class ${1:ClassName}:",
+      "\t${2:field_1}: ${3:type}",
+      "\t${4:field_2}: ${5:type} = ${6:default_value}"
+    ],
+    "description": "Define a dataclass"
+  },
+  "Class Method": {
+    "prefix": "classmethod",
+    "body": [
+      "@classmethod",
+      "def ${1:method_name}(cls, ${2:args}):",
+      "\t${3:pass}"
+    ],
+    "description": "Define a class method"
+  },
+  "Static Method": {
+    "prefix": "staticmethod",
+    "body": [
+      "@staticmethod",
+      "def ${1:method_name}(${2:args}):",
+      "\t${3:pass}"
+    ],
+    "description": "Define a static method"
+  },
+  "Property": {
+    "prefix": "property",
+    "body": [
+      "@property",
+      "def ${1:property_name}(self):",
+      "\treturn self._${1:property_name}",
+      "",
+      "@${1:property_name}.setter",
+      "def ${1:property_name}(self, value):",
+      "\tself._${1:property_name} = value"
+    ],
+    "description": "Getter and Setter property"
+  },
+  "Magic Method __str__": {
+    "prefix": "str",
+    "body": [
+      "def __str__(self):",
+      "\treturn f\"${1:string_representation}\""
+    ],
+    "description": "__str__ magic method"
+  },
+  "Magic Method __repr__": {
+    "prefix": "repr",
+    "body": [
+      "def __repr__(self):",
+      "\treturn f\"{self.__class__.__name__}(${1:args})\""
+    ],
+    "description": "__repr__ magic method"
+  },
+  "Try/Except": {
+    "prefix": "try",
+    "body": [
+      "try:",
+      "\t${1:pass}",
+      "except ${2:Exception} as ${3:e}:",
+      "\t${4:raise}"
+    ],
+    "description": "Try/Except block"
+  },
+  "Try/Except/Else/Finally": {
+    "prefix": "tryfull",
+    "body": [
+      "try:",
+      "\t${1:pass}",
+      "except ${2:Exception} as ${3:e}:",
+      "\t${4:raise}",
+      "else:",
+      "\t${5:pass}",
+      "finally:",
+      "\t${6:pass}"
+    ],
+    "description": "Try/Except/Else/Finally block"
+  },
+  "Raise Exception": {
+    "prefix": "raise",
+    "body": ["raise ${1:Exception}(\"${2:message}\")"],
+    "description": "Raise an exception"
+  },
+  "Read File": {
+    "prefix": "withread",
+    "body": [
+      "with open(${1:\"filename.txt\"}, 'r', encoding='utf-8') as ${2:f}:",
+      "\t${3:content} = ${2:f}.read()"
+    ],
+    "description": "Open a file for reading"
+  },
+  "Write File": {
+    "prefix": "withwrite",
+    "body": [
+      "with open(${1:\"filename.txt\"}, 'w', encoding='utf-8') as ${2:f}:",
+      "\t${2:f}.write(${3:content})"
+    ],
+    "description": "Open a file for writing"
+  },
+  "Load JSON": {
+    "prefix": "jsonload",
+    "body": [
+      "import json",
+      "with open(${1:\"data.json\"}, 'r', encoding='utf-8') as f:",
+      "\t${2:data} = json.load(f)"
+    ],
+    "description": "Load JSON from a file"
+  },
+  "Dump JSON": {
+    "prefix": "jsondump",
+    "body": [
+      "import json",
+      "with open(${1:\"data.json\"}, 'w', encoding='utf-8') as f:",
+      "\tjson.dump(${2:data}, f, indent=4)"
+    ],
+    "description": "Dump object to JSON file"
+  },
+  "Read CSV": {
+    "prefix": "csvread",
+    "body": [
+      "import csv",
+      "with open(${1:\"data.csv\"}, 'r', encoding='utf-8') as f:",
+      "\treader = csv.DictReader(f)",
+      "\tfor row in reader:",
+      "\t\t${2:pass}"
+    ],
+    "description": "Read a CSV file using DictReader"
+  },
+  "Write CSV": {
+    "prefix": "csvwrite",
+    "body": [
+      "import csv",
+      "with open(${1:\"data.csv\"}, 'w', newline='', encoding='utf-8') as f:",
+      "\twriter = csv.DictWriter(f, fieldnames=[${2:\"col1\", \"col2\"}])",
+      "\twriter.writeheader()",
+      "\twriter.writerows(${3:data_list})"
+    ],
+    "description": "Write to a CSV file using DictWriter"
+  },
+  "Lambda Function": {
+    "prefix": "lambda",
+    "body": ["${1:func_name} = lambda ${2:x}: ${3:x * 2}"],
+    "description": "Anonymous lambda function"
+  },
+  "Args and Kwargs": {
+    "prefix": "args",
+    "body": ["*args, **kwargs"],
+    "description": "Args and Kwargs definition"
+  },
+  "Type Checking (isinstance)": {
+    "prefix": "isinst",
+    "body": ["if isinstance(${1:obj}, ${2:type}):", "\t${3:pass}"],
+    "description": "Check instance type"
+  },
+  "Pytest Function": {
+    "prefix": "test",
+    "body": [
+      "def test_${1:feature}():",
+      "\t# Arrange",
+      "\t${2:pass}",
+      "\t# Act",
+      "\t",
+      "\t# Assert",
+      "\tassert ${3:expected} == ${4:actual}"
+    ],
+    "description": "Pytest test function"
+  },
+  "Pytest Fixture": {
+    "prefix": "fixture",
+    "body": [
+      "import pytest",
+      "",
+      "@pytest.fixture",
+      "def ${1:fixture_name}():",
+      "\t${2:setup_code}",
+      "\tyield ${3:resource}",
+      "\t${4:teardown_code}"
+    ],
+    "description": "Pytest fixture with yield"
+  },
+  "Unittest Class": {
+    "prefix": "unittest",
+    "body": [
+      "import unittest",
+      "",
+      "class Test${1:Component}(unittest.TestCase):",
+      "\tdef setUp(self):",
+      "\t\t${2:pass}",
+      "",
+      "\tdef test_${3:feature}(self):",
+      "\t\tself.assertEqual(${4:expected}, ${5:actual})",
+      "",
+      "if __name__ == '__main__':",
+      "\tunittest.main()"
+    ],
+    "description": "Unittest boilerplate"
+  },
+  "Mock Patch Context": {
+    "prefix": "patch",
+    "body": [
+      "from unittest.mock import patch",
+      "",
+      "with patch('${1:module.ClassName.method}') as mock_${2:method}:",
+      "\tmock_${2:method}.return_value = ${3:value}",
+      "\t${4:pass}"
+    ],
+    "description": "Mocking with patch context manager"
+  },
+  "Context Manager Class": {
+    "prefix": "ctxclass",
+    "body": [
+      "class ${1:ContextManager}:",
+      "\tdef __init__(self, ${2:args}):",
+      "\t\tself.${2:args} = ${2:args}",
+      "",
+      "\tdef __enter__(self):",
+      "\t\t${3:pass}",
+      "\t\treturn self",
+      "",
+      "\tdef __exit__(self, exc_type, exc_val, exc_tb):",
+      "\t\t${4:pass}"
+    ],
+    "description": "Class-based Context Manager"
+  },
+  "Decorator Generator": {
+    "prefix": "decorator",
+    "body": [
+      "from functools import wraps",
+      "",
+      "def ${1:decorator_name}(func):",
+      "\t@wraps(func)",
+      "\tdef wrapper(*args, **kwargs):",
+      "\t\t${2:# Before call}",
+      "\t\tresult = func(*args, **kwargs)",
+      "\t\t${3:# After call}",
+      "\t\treturn result",
+      "\treturn wrapper"
+    ],
+    "description": "Function decorator boilerplate"
+  },
+  "Argparse Boilerplate": {
+    "prefix": "argparse",
+    "body": [
+      "import argparse",
+      "",
+      "parser = argparse.ArgumentParser(description=\"${1:Description of program}\")",
+      "parser.add_argument('${2:positional_arg}', type=${3:str}, help='${4:Help text}')",
+      "parser.add_argument('-${5:o}', '--${6:optional_arg}', type=${7:int}, default=${8:0}, help='${9:Help text}')",
+      "",
+      "args = parser.parse_args()",
+      "${10:pass}"
+    ],
+    "description": "Argparse command-line arguments parsing"
+  },
+  "FastAPI Boilerplate": {
+    "prefix": "fastapi",
+    "body": [
+      "from fastapi import FastAPI",
+      "",
+      "app = FastAPI()",
+      "",
+      "@app.get(\"/${1:route}\")",
+      "def read_${1:route}():",
+      "\treturn {\"message\": \"${2:Hello World}\"}"
+    ],
+    "description": "Basic FastAPI application"
+  },
+  "Requests Get": {
+    "prefix": "reqget",
+    "body": [
+      "import requests",
+      "",
+      "response = requests.get('${1:https://api.example.com/data}')",
+      "response.raise_for_status()",
+      "data = response.json()"
+    ],
+    "description": "Requests GET call with status check"
+  },
+  "Requests Post": {
+    "prefix": "reqpost",
+    "body": [
+      "import requests",
+      "",
+      "payload = {",
+      "\t\"${1:key}\": \"${2:value}\"",
+      "}",
+      "response = requests.post('${3:https://api.example.com/data}', json=payload)",
+      "response.raise_for_status()",
+      "data = response.json()"
+    ],
+    "description": "Requests POST call with JSON payload"
+  },
+  "Logging Config": {
+    "prefix": "logsetup",
+    "body": [
+      "import logging",
+      "",
+      "logging.basicConfig(",
+      "\tlevel=logging.${1|INFO,DEBUG,WARNING,ERROR,CRITICAL|},",
+      "\tformat='%(asctime)s - %(name)s - %(levelname)s - %(message)s'",
+      ")",
+      "logger = logging.getLogger(__name__)"
+    ],
+    "description": "Basic logging setup"
+  },
+  "Type Hints Imports": {
+    "prefix": "typing",
+    "body": [
+      "from typing import List, Dict, Tuple, Optional, Union, Callable, Any"
+    ],
+    "description": "Common typing imports"
+  }
+}

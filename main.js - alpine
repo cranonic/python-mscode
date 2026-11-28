@@ -1,0 +1,59 @@
+import { window, lsp, commands } from '@mscode/api';
+
+export function activate(context) {
+    window.showInformationMessage("Python Extension is Active! Pyright is ready.");
+    
+    // ── 1. LSP register (Pyright) ──
+    lsp.registerServer(['python'], {
+        packages:     ['python3', 'py3-pip', 'nodejs', 'npm'],
+        postInstall:  ['npm install -g pyright'],
+        checkCmd:     'which pyright-langserver',
+        serverCmd:    'pyright-langserver --stdio',
+        
+        resolveOptions: (settings) => ({
+            signatureHelp:    settings['lsp.python.signatureHelp']    ?? true,
+            typeCheckingMode: settings['lsp.python.typeCheckingMode'] ?? 'basic',
+            autoImport:       settings['lsp.python.autoImport']       ?? true,
+        }),
+    });
+
+    context.subscriptions.push({
+        dispose: () => lsp.unregisterServer(['python'])
+    });
+
+    // ── 2. Command register (Real Terminal Execution!) ──
+    const cmdHandle = commands.registerCommand('python.runFile', () => {
+        const editor = window.activeTextEditor;
+        if (!editor) {
+            return window.showErrorMessage("No active Python file to run.");
+        }
+
+        const fileUri = editor.document.uri.replace('file://', '');
+        
+        const pathParts = fileUri.split('/');
+        const fileName = pathParts.pop();
+        const dir = pathParts.join('/');
+
+        const termName = 'Python';
+
+        // Check if a Python terminal already exists, otherwise create it
+        let terminal = window.terminals?.find(t => t.name === termName);
+        if (!terminal) {
+            terminal = window.createTerminal({ name: termName });
+        }
+
+        // Show terminal and execute the file
+        terminal.show();
+        
+        terminal.sendText(`clear && cd "${dir}" && python3 -u "${fileName}"`);
+    });
+    
+    context.subscriptions.push(cmdHandle);
+
+    console.log("[Extension: Python] Initialization Complete.");
+}
+
+export function deactivate() {
+    window.showInformationMessage("Python Extension deactivated.");
+    console.log("🛑 [Extension: Python] Shutting down.");
+}

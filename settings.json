@@ -1,0 +1,32 @@
+{
+  "lsp.python.enabled": {
+    "title": "Enable Python Language Features",
+    "type": "boolean", 
+    "default": true, 
+    "description": "Enable IntelliSense and linting via Pyright."
+  },
+  "lsp.python.signatureHelp": {
+    "title": "Signature Help",
+    "type": "boolean", 
+    "default": true, 
+    "description": "Show signature help for Python parameters."
+  },
+  "lsp.python.typeCheckingMode": {
+    "title": "Type Checking Mode",
+    "type": "select", 
+    "default": "basic", 
+    "description": "Pyright type checking strictness.",
+    "enum": ["off", "basic", "strict"],
+    "enumDescriptions": [
+      "No type checking analysis is performed.",
+      "Basic type checking rules are applied.",
+      "All type checking rules are applied at the highest severity."
+    ]
+  },
+  "lsp.python.autoImport": {
+    "title": "Auto Import",
+    "type": "boolean", 
+    "default": true, 
+    "description": "Automatically add imports for completions."
+  }
+}
