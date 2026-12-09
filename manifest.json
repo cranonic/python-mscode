@@ -2,7 +2,7 @@
   "id": "ms-python.python",
   "name": "Python Language",
   "description": "IntelliSense, linting, debugging and code navigation for Python via Pyright.",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "category": "Language Support",
   "tags": ["python", "linting", "debugging", "pyright"],
   "activates": ["python", "py"],
@@ -21,6 +21,13 @@
     ],
     "languages": [
       { "id": "python", "extensions": [".py", ".pyw", ".pyi"], "aliases": ["Python", "py"] }
+    ],
+    "commands": [
+      { "id": "python.lspActions", "title": "Python: Language Server Controls", "icon": "code" },
+      { "id": "python.startServer", "title": "Python: Start Language Server", "icon": "play" },
+      { "id": "python.stopServer", "title": "Python: Stop Language Server", "icon": "debug-stop" },
+      { "id": "python.restartServer", "title": "Python: Restart Language Server", "icon": "refresh" },
+      { "id": "python.runFile", "title": "Python: Run Active File", "icon": "play" }
     ],
     "configuration": "settings.json"
   }
