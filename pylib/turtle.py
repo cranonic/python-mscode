@@ -1,4 +1,7 @@
-"""Mono Studio turtle shim: executes unmodified stdlib turtle over headless fake_tk."""
+"""Mono Studio turtle shim: runs unmodified stdlib turtle over headless fake_tk,
+with an automatic pure-Python fallback when minimal Python installs (e.g. Termux/Alpine)
+do not ship stdlib turtle.py on disk.
+"""
 
 from __future__ import annotations
 
@@ -9,7 +12,7 @@ from pathlib import Path
 from typing import Optional
 
 
-def _find_stdlib_turtle() -> Path:
+def _find_stdlib_turtle() -> Optional[Path]:
     this_file = Path(__file__).resolve()
     candidates = []
     stdlib_dir = sysconfig.get_path("stdlib")
@@ -18,22 +21,43 @@ def _find_stdlib_turtle() -> Path:
     for entry in sys.path:
         if not entry:
             continue
-        p = Path(entry).resolve() / "turtle.py"
+        try:
+            p = Path(entry).resolve() / "turtle.py"
+        except OSError:
+            continue
         if p != this_file and p.is_file():
             candidates.append(p)
     for c in candidates:
-        if c.is_file() and c.resolve() != this_file:
-            return c
-    raise ImportError("Could not locate Python standard library turtle.py")
+        try:
+            if c.is_file() and c.resolve() != this_file:
+                return c
+        except OSError:
+            continue
+    return None
+
+
+def _load_builtin_fallback() -> None:
+    from mscode_display import builtin_turtle
+
+    for name in dir(builtin_turtle):
+        if name.startswith("__") and name not in ("__all__",):
+            continue
+        globals()[name] = getattr(builtin_turtle, name)
 
 
 def _load_stdlib_turtle() -> None:
+    stdlib_turtle = _find_stdlib_turtle()
+
     if os.environ.get("MSCODE_DISPLAY_TURTLE", "web") == "off":
-        # Delegate directly to stdlib turtle without fake_tk
-        stdlib_turtle = _find_stdlib_turtle()
+        if stdlib_turtle is None:
+            raise ImportError("Could not locate Python standard library turtle.py")
         source = stdlib_turtle.read_text(encoding="utf-8")
         code = compile(source, str(stdlib_turtle), "exec")
         exec(code, globals())
+        return
+
+    if stdlib_turtle is None:
+        _load_builtin_fallback()
         return
 
     from mscode_display.fake_tk import build_fake_tkinter_modules
@@ -45,7 +69,6 @@ def _load_stdlib_turtle() -> None:
         sys.modules[mod_name] = mod_obj
 
     try:
-        stdlib_turtle = _find_stdlib_turtle()
         source = stdlib_turtle.read_text(encoding="utf-8")
         code = compile(source, str(stdlib_turtle), "exec")
         exec(code, globals())

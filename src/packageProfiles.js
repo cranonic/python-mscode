@@ -50,24 +50,62 @@ export function getProfileById(profileId) {
 }
 
 /**
- * Resolves the active backend from `python.packages.backend` and `terminal.defaultBackend`.
+ * Resolves the active backend from:
+ * 1. Explicit `python.packages.backend` (`alpine`/`proot` or `native`)
+ * 2. Active session-only `.py` override via `terminalSwitch`
+ * 3. Active default terminal (`terminalSwitch.getDefaultBackend()` or `terminal.defaultExecMode`)
  */
-export function resolvePythonBackend(getSetting) {
+export function resolvePythonBackend(getSetting, terminalSwitch) {
   const pref = getSetting('python.packages.backend', 'auto');
   if (pref === 'alpine' || pref === 'proot') return 'proot';
   if (pref === 'native') return 'native';
-  const defaultTerm = getSetting('terminal.defaultBackend', 'proot');
+
+  const sessionOverride = terminalSwitch?.getSessionOverride?.('.py');
+  if (sessionOverride === 'native' || sessionOverride === 'proot') {
+    return sessionOverride;
+  }
+
+  const switchDefault = terminalSwitch?.getDefaultBackend?.();
+  if (switchDefault === 'native' || switchDefault === 'proot') {
+    return switchDefault;
+  }
+
+  const defaultTerm = getSetting('terminal.defaultExecMode', getSetting('terminal.defaultBackend', 'proot'));
   return defaultTerm === 'native' ? 'native' : 'proot';
 }
 
 /**
- * Builds the shell command to create/verify a PEP 668 project virtualenv with `--system-site-packages`.
+ * Computes a stable, POSIX-safe directory expression for a project's virtualenv inside
+ * executable app-private storage (`$HOME/.mscode/venvs/<slug>_<hash>`).
+ *
+ * Android shared storage (`/storage/emulated/0/...`, `/sdcard/...`) uses FUSE/exFAT which
+ * rejects symlinks (`Errno 13: Permission denied: lib -> lib64`) and mounts `noexec`, so
+ * virtualenvs MUST live under `$HOME/.mscode/venvs/` instead of inside the workspace folder.
+ */
+export function resolveVenvDirExpr(workspacePath) {
+  const normalized = String(workspacePath || 'default').replace(/\/+$/, '') || 'default';
+  const baseName = normalized.split('/').pop() || 'project';
+  const slug = baseName.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 24) || 'project';
+  // FNV-1a 32-bit hash for collision-free per-workspace venv isolation
+  let h = 0x811c9dc5;
+  for (let i = 0; i < normalized.length; i++) {
+    h ^= normalized.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  const hex = (h >>> 0).toString(16).padStart(8, '0');
+  return `\${HOME:-\${TMPDIR:-/tmp}}/.mscode/venvs/${slug}_${hex}`;
+}
+
+/**
+ * Builds the shell command to create/verify a PEP 668 project virtualenv with `--system-site-packages`
+ * inside executable app-private storage.
  */
 export function buildVenvEnsureCommand(workspacePath) {
-  const safeWs = String(workspacePath || '.').replace(/'/g, `'\\''`);
+  const venvExpr = resolveVenvDirExpr(workspacePath);
   return [
-    `VENV_DIR='${safeWs}/.mscode/venv'`,
+    `VENV_DIR="${venvExpr}"`,
     'if [ ! -x "$VENV_DIR/bin/python" ]; then',
+    '  rm -rf "$VENV_DIR"',
     '  mkdir -p "$(dirname "$VENV_DIR")"',
     '  (python3 -m venv --system-site-packages "$VENV_DIR" || python -m venv --system-site-packages "$VENV_DIR")',
     'fi',
@@ -125,26 +163,25 @@ export async function verifyAlpinePackages(tasks, packageNames) {
 }
 
 /**
- * Offers the Alpine per-runtime fallback when running on Native Termux (gated on Android plan PR 1).
+ * Offers the Alpine per-runtime fallback when running on Native Termux (never mutates global terminal settings).
  */
 export async function offerAlpineFallback(window, settingsApi) {
+  const USE_BTN = 'Use Alpine for Python';
   const choice = await window.showModalDialog?.({
     title: 'Use Alpine for Python Packages',
     iconName: 'package',
     message:
-      'Prebuilt scientific Python packages (NumPy, Pandas, Matplotlib, Pillow, Cryptography) are currently supported on the Alpine terminal backend. Switch Python to Alpine now?',
-    buttons: [
-      { id: 'alpine', label: 'Use Alpine for Python', variant: 'primary' },
-      { id: 'cancel', label: 'Cancel', variant: 'secondary' },
-    ],
+      'Prebuilt scientific Python packages (NumPy, Pandas, Matplotlib, Pillow, Cryptography) are supported on Linux (Alpine).\n\n' +
+      'Use Alpine for Python packages without changing your global default terminal?',
+    buttons: [USE_BTN, 'Cancel'],
   });
-  if (choice === 'alpine') {
+  if (choice === USE_BTN || choice === 'alpine') {
     try {
       settingsApi?.update?.('python.packages.backend', 'alpine');
     } catch {
       // ignore if read-only
     }
-    window.showInformationMessage?.('Python backend switched to Alpine. You can now install package profiles.');
+    window.showInformationMessage?.('Python packages will use Alpine. Your global terminal setting was not changed.');
     return true;
   }
   return false;
@@ -158,6 +195,7 @@ export async function installPackageProfile({
   window,
   tasks,
   settingsApi,
+  terminalSwitch,
   workspacePath,
   getSetting,
   setProgress,
@@ -168,7 +206,7 @@ export async function installPackageProfile({
     return { ok: false, code: 'UNKNOWN_PROFILE' };
   }
 
-  const backend = resolvePythonBackend(getSetting);
+  const backend = resolvePythonBackend(getSetting, terminalSwitch);
 
   // Pure-Python pip profile works in project venv on Alpine (and native when pip exists)
   if (profile.pipPackages && profile.pipPackages.length > 0) {
@@ -178,6 +216,7 @@ export async function installPackageProfile({
       label: profile.name,
       window,
       tasks,
+      terminalSwitch,
       workspacePath,
       getSetting,
       setProgress,
@@ -265,6 +304,7 @@ export async function installPurePythonPackages({
   label,
   window,
   tasks,
+  terminalSwitch,
   workspacePath,
   getSetting,
   setProgress,
@@ -272,24 +312,24 @@ export async function installPurePythonPackages({
   const safePkgs = (packages || []).filter((p) => /^[A-Za-z0-9._\-+[\]]+$/.test(p));
   if (safePkgs.length === 0) return { ok: false, code: 'INVALID_PACKAGES' };
 
-  const backend = resolvePythonBackend(getSetting);
+  const backend = resolvePythonBackend(getSetting, terminalSwitch);
   const venvMode = getSetting('python.venv.mode', 'auto');
   const channel = 'Python Packages';
   const targetWs = workspacePath || '$HOME';
 
   setProgress?.(`Installing ${label || safePkgs.join(', ')}…`);
 
+  const venvExpr = resolveVenvDirExpr(targetWs);
   let cmd;
   if (venvMode === 'auto') {
-    const safeWs = String(targetWs).replace(/'/g, `'\\''`);
     cmd = [
       buildVenvEnsureCommand(targetWs),
-      `'${safeWs}/.mscode/venv/bin/python' -m pip install --only-binary=:none: ${safePkgs.join(' ')} 2>/dev/null || '${safeWs}/.mscode/venv/bin/python' -m pip install ${safePkgs.join(' ')}`,
+      `"${venvExpr}/bin/python" -m pip install --only-binary=:none: ${safePkgs.join(' ')} 2>/dev/null || "${venvExpr}/bin/python" -m pip install ${safePkgs.join(' ')}`,
     ].join('\n');
   } else if (venvMode === 'system') {
-    cmd = `python3 -m pip install --break-system-packages ${safePkgs.join(' ')}`;
+    cmd = `(python3 -m pip install --break-system-packages ${safePkgs.join(' ')} || python -m pip install --break-system-packages ${safePkgs.join(' ')})`;
   } else {
-    cmd = `python3 -m pip install ${safePkgs.join(' ')}`;
+    cmd = `(python3 -m pip install ${safePkgs.join(' ')} || python -m pip install ${safePkgs.join(' ')})`;
   }
 
   let output = '';
@@ -304,7 +344,7 @@ export async function installPurePythonPackages({
   if (res?.exitCode !== 0) {
     if (/externally-managed-environment/i.test(output)) {
       window.showErrorMessage?.(
-        'PEP 668 blocked system pip install. Enable python.venv.mode = "auto" to install into .mscode/venv.',
+        'PEP 668 blocked system pip install. Enable python.venv.mode = "auto" to install into app-private venv.',
       );
       return { ok: false, code: 'PEP668_BLOCKED' };
     }
@@ -315,7 +355,7 @@ export async function installPurePythonPackages({
   }
 
   if (importTest) {
-    const pyBin = venvMode === 'auto' ? `'${String(targetWs).replace(/'/g, `'\\''`)}/.mscode/venv/bin/python'` : 'python3';
+    const pyBin = venvMode === 'auto' ? `"${venvExpr}/bin/python"` : 'python3';
     const check = tasks.execute(`${pyBin} -c '${importTest.replace(/'/g, `'\\''`)}'`, () => {}, {
       cwd: workspacePath || '/',
       channel,

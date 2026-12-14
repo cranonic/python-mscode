@@ -160,6 +160,55 @@ print("SPIKE_OK")
         self.assertNotEqual(res.returncode, 0)
         self.assertIn("tkinter GUI needs a display server and is not supported in Mono Studio", res.stderr)
 
+    def test_builtin_turtle_fallback_runs_without_stdlib_turtle(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            hs_file = Path(tmp) / "hs_builtin.json"
+            script = Path(tmp) / "spiral.py"
+            script.write_text(
+                """
+import json, os, sys
+from mscode_display import builtin_turtle as turtle
+
+screen = turtle.Screen()
+screen.bgcolor("black")
+screen.title("Mono Studio Turtle Test")
+
+t = turtle.Turtle()
+t.speed(0)
+t.width(2)
+
+colors = ["cyan", "magenta", "yellow", "lime", "orange"]
+for i in range(60):
+    t.pencolor(colors[i % len(colors)])
+    t.forward(i * 4)
+    t.right(144)
+
+t.hideturtle()
+screen.update()
+
+hs = json.loads(open(os.environ["MSCODE_DISPLAY_HANDSHAKE_FILE"]).read())
+assert hs["v"] == 1 and hs["port"] > 0
+assert len(screen.cv.find_all()) >= 60
+print("BUILTIN_TURTLE_OK")
+""",
+                encoding="utf-8",
+            )
+            env = dict(os.environ)
+            env["PYTHONPATH"] = PYLIB_DIR
+            env["MSCODE_DISPLAY_ENABLED"] = "1"
+            env["MSCODE_DISPLAY_HANDSHAKE_FILE"] = str(hs_file)
+            env["MSCODE_DISPLAY_NO_WATCHDOG"] = "1"
+            res = subprocess.run(
+                [sys.executable, str(script)],
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+            self.assertEqual(res.returncode, 0, f"stderr:\n{res.stderr}\nstdout:\n{res.stdout}")
+            self.assertEqual(res.stdout.strip(), "BUILTIN_TURTLE_OK")
+
 
 if __name__ == "__main__":
     unittest.main()
+

@@ -1,7 +1,7 @@
 // src/doctor.js — 3-step Python Doctor with structured failure codes
 
-import { PACKAGE_PROFILES, resolvePythonBackend } from './packageProfiles.js';
-import { ensurePylibInstalled } from './pylibMaterializer.js';
+import { PACKAGE_PROFILES, resolvePythonBackend, resolveVenvDirExpr } from './packageProfiles.js';
+import { PYLIB_TARGET_EXPR, ensurePylibInstalled } from './pylibMaterializer.js';
 
 export const DOCTOR_CODES = {
   OK: 'OK',
@@ -30,8 +30,8 @@ export function classifyInterpreterResult(exitCode, output) {
 /**
  * Runs the 3-step Python Doctor check (interpreter & linker -> profile imports -> 10s display smoke test).
  */
-export async function runPythonDoctor({ window, tasks, workspacePath, getSetting, setProgress }) {
-  const backend = resolvePythonBackend(getSetting);
+export async function runPythonDoctor({ window, tasks, terminalSwitch, workspacePath, getSetting, setProgress }) {
+  const backend = resolvePythonBackend(getSetting, terminalSwitch);
   const channel = 'Python Doctor';
   const outChannel = window.createOutputChannel?.(channel);
   outChannel?.clear?.();
@@ -65,8 +65,8 @@ export async function runPythonDoctor({ window, tasks, workspacePath, getSetting
 
     // ── Step 2: Installed profile import tests + PEP 668 venv check ──────────
     log('\n[2/3] Checking installed package profiles & venv…');
-    const safeWs = String(workspacePath || '$HOME').replace(/'/g, `'\\''`);
-    const pyCmd = `[ -x '${safeWs}/.mscode/venv/bin/python' ] && echo '${safeWs}/.mscode/venv/bin/python' || command -v python3 || command -v python`;
+    const venvPyExpr = `${resolveVenvDirExpr(workspacePath)}/bin/python`;
+    const pyCmd = `[ -x "${venvPyExpr}" ] && echo "${venvPyExpr}" || command -v python3 || command -v python`;
     let binOut = '';
     await tasks.execute(pyCmd, (d) => { binOut += d; }, {
       cwd: workspacePath || '/',
@@ -134,14 +134,13 @@ export async function runPythonDoctor({ window, tasks, workspacePath, getSetting
 
     let smokeOut = '';
     const smokeHandle = tasks.execute(
-      `timeout 10 '${activePy.replace(/'/g, `'\\''`)}' -c '${smokeScript.replace(/'/g, `'\\''`)}' 2>&1`,
+      `PYTHONPATH="${PYLIB_TARGET_EXPR}" timeout 10 '${activePy.replace(/'/g, `'\\''`)}' -c '${smokeScript.replace(/'/g, `'\\''`)}' 2>&1`,
       (d) => { smokeOut += d; },
       {
         cwd: workspacePath || '/',
         channel: false,
         execType: backend,
         env: {
-          PYTHONPATH: '$HOME/.mscode/pylib',
           MSCODE_DISPLAY_ENABLED: '1',
           MSCODE_DISPLAY_NO_WATCHDOG: '1',
         },

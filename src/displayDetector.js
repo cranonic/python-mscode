@@ -51,6 +51,26 @@ export const IMPORT_TO_PACKAGE_MAP = {
   pillow: { profileId: 'image', pipName: 'pillow', kind: 'system' },
   cryptography: { profileId: 'crypto-web', pipName: 'cryptography', kind: 'system' },
   lxml: { profileId: 'crypto-web', pipName: 'lxml', kind: 'system' },
+  turtle: {
+    pipName: 'turtle',
+    kind: 'display-builtin',
+    reason: 'Turtle runs through Mono Studio Display runtime (do not pip install turtle). Run using "Run Python File" or "Run Python in Display Window".',
+  },
+  mscode_display: {
+    pipName: 'mscode_display',
+    kind: 'display-builtin',
+    reason: 'Mono Studio Display runtime failed to sync. Re-run with "Run Python in Display Window".',
+  },
+  tkinter: {
+    pipName: 'tkinter',
+    kind: 'native-unsupported',
+    reason: 'tkinter GUI needs a display server and is not supported in Mono Studio. Turtle, Matplotlib and Pillow output are supported.',
+  },
+  _tkinter: {
+    pipName: 'tkinter',
+    kind: 'native-unsupported',
+    reason: 'tkinter GUI needs a display server and is not supported in Mono Studio. Turtle, Matplotlib and Pillow output are supported.',
+  },
   cv2: {
     pipName: 'opencv-python',
     kind: 'native-unsupported',

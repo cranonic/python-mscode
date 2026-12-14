@@ -15,6 +15,7 @@ const FILES = [
   'sitecustomize.py',
   'mscode_display/__init__.py',
   'mscode_display/fake_tk.py',
+  'mscode_display/builtin_turtle.py',
   'mscode_display/mpl_backend.py',
   'mscode_display/pil_viewer.py',
   'mscode_display/viewer.html',

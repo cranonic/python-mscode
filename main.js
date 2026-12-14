@@ -1,4 +1,4 @@
-import { window, lsp, commands, tasks, workspace, settings } from '@mscode/api';
+import { window, lsp, commands, tasks, workspace, menus, terminalSwitch } from '@mscode/api';
 import { createPythonRunner } from './src/runner.js';
 import {
   PACKAGE_PROFILES,
@@ -13,11 +13,23 @@ let activeRunner = null;
 export function activate(context) {
   const getSetting = (key, fallback) => {
     try {
-      const val = settings?.get?.(key);
+      const cfg = workspace?.getConfiguration?.();
+      const val = cfg?.get?.(key);
       return val !== undefined ? val : fallback;
     } catch {
       return fallback;
     }
+  };
+
+  const settingsApi = {
+    get: getSetting,
+    update: (key, value) => {
+      try {
+        workspace?.getConfiguration?.()?.update?.(key, value, true);
+      } catch {
+        // ignore if read-only
+      }
+    },
   };
 
   // ── 1. LSP register (Pyright)
@@ -121,7 +133,9 @@ export function activate(context) {
   const runner = createPythonRunner({
     window,
     tasks,
-    settingsApi: settings,
+    commands,
+    settingsApi,
+    terminalSwitch,
     workspace,
     getSetting,
     setProgress,
@@ -168,8 +182,12 @@ export function activate(context) {
     window.showInformationMessage?.('Python language server restarting…');
   });
 
-  const runFileCmd = commands.registerCommand('python.runFile', () => {
-    return runner.runActiveFile({ forceDisplay: false, interactive: false });
+  const runFileCmd = commands.registerCommand('python.runFile', (opts) => {
+    return runner.runActiveFile({
+      forceDisplay: Boolean(opts?.forceDisplay),
+      interactive: Boolean(opts?.interactive),
+      fromCodeRunner: Boolean(opts?.fromCodeRunner),
+    });
   });
 
   const stopRunCmd = commands.registerCommand('python.stopRun', () => {
@@ -186,14 +204,15 @@ export function activate(context) {
 
   const installProfileCmd = commands.registerCommand('python.installPackageProfile', async (presetId) => {
     const workspacePath = workspace?.workspaceFolders?.[0]?.uri?.replace?.(/^file:\/\//, '') || '';
-    const backend = resolvePythonBackend(getSetting);
+    const backend = resolvePythonBackend(getSetting, terminalSwitch);
 
     if (typeof presetId === 'string' && presetId) {
       return installPackageProfile({
         profileId: presetId,
         window,
         tasks,
-        settingsApi: settings,
+        settingsApi,
+        terminalSwitch,
         workspacePath,
         getSetting,
         setProgress,
@@ -212,7 +231,7 @@ export function activate(context) {
         id: '__use_alpine__',
         label: 'Use Alpine for Python (Recommended)',
         leftIcon: 'terminal',
-        description: 'Switch Python packages to Alpine apk for prebuilt NumPy, Matplotlib & Pillow',
+        description: 'Use Alpine apk for prebuilt NumPy, Matplotlib & Pillow without changing global terminal',
       });
     }
 
@@ -221,7 +240,7 @@ export function activate(context) {
     });
     if (!picked) return;
     if (picked.id === '__use_alpine__') {
-      await offerAlpineFallback(window, settings);
+      await offerAlpineFallback(window, settingsApi);
       return;
     }
 
@@ -229,7 +248,8 @@ export function activate(context) {
       profileId: picked.id,
       window,
       tasks,
-      settingsApi: settings,
+      settingsApi,
+      terminalSwitch,
       workspacePath,
       getSetting,
       setProgress,
@@ -241,6 +261,7 @@ export function activate(context) {
     return runPythonDoctor({
       window,
       tasks,
+      terminalSwitch,
       workspacePath,
       getSetting,
       setProgress,
@@ -281,6 +302,50 @@ export function activate(context) {
     if (cmdId) void commands.executeCommand(cmdId);
   });
 
+  // Push Python runner options into the shared top Play button ('editor/title' -> id: 'run')
+  // so Code Runner, Python runner, and any future LSP runners appear together in one Play menu.
+  const pyRunMenu = menus?.registerItem?.('editor/title', {
+    id: 'run',
+    label: 'Run Code',
+    icon: 'play',
+    order: -1000,
+    showOnlyWhenSubOptionAvailable: true,
+    children: [
+      {
+        id: 'python.run-file',
+        label: 'Run Python File',
+        icon: 'play',
+        order: 10,
+        when: 'editorLangId == python && !python.isRunning || editorLangId == py && !python.isRunning',
+        onClick: () => commands.executeCommand('python.runFile'),
+      },
+      {
+        id: 'python.stop-run',
+        label: 'Stop Python File',
+        icon: 'debug-stop',
+        order: 10,
+        when: 'editorLangId == python && python.isRunning || editorLangId == py && python.isRunning',
+        onClick: () => commands.executeCommand('python.stopRun'),
+      },
+      {
+        id: 'python.run-display',
+        label: 'Run Python in Display Window',
+        icon: 'preview',
+        order: 11,
+        when: 'editorLangId == python || editorLangId == py',
+        onClick: () => commands.executeCommand('python.runInDisplay'),
+      },
+      {
+        id: 'python.run-interactive',
+        label: 'Run Python (Keep Interactive)',
+        icon: 'terminal',
+        order: 12,
+        when: 'editorLangId == python || editorLangId == py',
+        onClick: () => commands.executeCommand('python.runInteractive'),
+      },
+    ],
+  });
+
   context.subscriptions.push(
     startCmd,
     stopCmd,
@@ -293,6 +358,7 @@ export function activate(context) {
     installProfileCmd,
     doctorCmd,
   );
+  if (pyRunMenu) context.subscriptions.push(pyRunMenu);
 }
 
 export function deactivate() {

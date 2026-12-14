@@ -35,24 +35,6 @@
       { "id": "python.installPackageProfile", "title": "Python: Install Package Profiles", "icon": "package" },
       { "id": "python.runDoctor", "title": "Python: Run Doctor", "icon": "pulse" }
     ],
-    "menus": {
-      "editor/title": [
-        {
-          "command": "python.runFile",
-          "label": "Run Python File",
-          "icon": "play",
-          "when": "editorLangId == 'python' && !python.isRunning",
-          "order": 10
-        },
-        {
-          "command": "python.stopRun",
-          "label": "Stop Python File",
-          "icon": "debug-stop",
-          "when": "editorLangId == 'python' && python.isRunning",
-          "order": 10
-        }
-      ]
-    },
     "configuration": "settings.json"
   }
 }

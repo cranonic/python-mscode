@@ -1,4 +1,4 @@
-// src/runner.js — Terminal-only Python runner with Run/Stop toggle, interactive mode, display env, and missing-module quick action
+// src/runner.js — Terminal-only Python runner with auto-install, Run/Stop toggle, Display Window, interactive mode, and session-scoped error fallback
 
 import {
   detectDisplayUsage,
@@ -8,11 +8,12 @@ import {
   shouldEnableDisplay,
 } from './displayDetector.js';
 import { createDisplayController } from './displayController.js';
-import { ensurePylibInstalled } from './pylibMaterializer.js';
+import { PYLIB_TARGET_EXPR, ensurePylibInstalled } from './pylibMaterializer.js';
 import {
   installPackageProfile,
   installPurePythonPackages,
   resolvePythonBackend,
+  resolveVenvDirExpr,
 } from './packageProfiles.js';
 
 function quotePosix(str) {
@@ -36,18 +37,39 @@ export function resolveRunContext(filePath, workspacePath, getSetting) {
 }
 
 /**
+ * Builds a POSIX shell snippet that picks app-private project venv Python (`$MSCODE_VENV_PY`),
+ * `python3`, or `python`, printing a clear error (exit 127) if none is found.
+ */
+export function buildPythonSelector(venvPyExpr, venvMode) {
+  const lines = [];
+  if (venvMode !== 'off' && venvPyExpr) {
+    lines.push(`if [ -n "$MSCODE_VENV_PY" ] && [ -x "$MSCODE_VENV_PY" ]; then PY="$MSCODE_VENV_PY"`);
+    lines.push('elif command -v python3 >/dev/null 2>&1; then PY=python3');
+  } else {
+    lines.push('if command -v python3 >/dev/null 2>&1; then PY=python3');
+  }
+  lines.push('elif command -v python >/dev/null 2>&1; then PY=python');
+  lines.push('else echo "[Python] python3/python not found in this terminal." >&2; exit 127; fi');
+  lines.push('exec "$PY" "$@"');
+  return lines.join('; ');
+}
+
+/**
  * Manages active Python script executions (terminal-only, no Pyodide).
  */
 export function createPythonRunner({
   window,
   tasks,
+  commands,
   settingsApi,
+  terminalSwitch,
   workspace,
   getSetting,
   setProgress,
   onRunningStateChanged,
 }) {
   let activeRun = null;
+  const readyBackends = new Set();
 
   const setRunning = (runObj) => {
     activeRun = runObj;
@@ -73,11 +95,79 @@ export function createPythonRunner({
     return true;
   };
 
+  /**
+   * Ensures `python3` or `python` exists in `backend`, auto-installing via `apk` (proot) or `pkg` (native) if missing.
+   */
+  const ensurePythonInterpreter = async (backend) => {
+    if (readyBackends.has(backend)) return { ok: true };
+
+    const checkCmd =
+      backend === 'native'
+        ? '(python --version >/dev/null 2>&1 || python3 --version >/dev/null 2>&1)'
+        : '(python3 --version >/dev/null 2>&1 || python --version >/dev/null 2>&1)';
+
+    const checkRes = await tasks.execute(checkCmd, () => {}, {
+      cwd: '/',
+      channel: false,
+      execType: backend,
+    }).result;
+
+    if (checkRes?.exitCode === 0) {
+      readyBackends.add(backend);
+      return { ok: true };
+    }
+
+    const installCmd =
+      backend === 'native'
+        ? 'pkg install python'
+        : 'apk update && apk add --no-cache python3';
+    const label = backend === 'native' ? 'Android (Native)' : 'Linux (Alpine)';
+
+    setProgress?.(`Installing Python on ${label}…`);
+    const outChannel = window.createOutputChannel?.('Python');
+    outChannel?.show?.(true);
+    outChannel?.appendLine?.(`[Python] Python interpreter not found on ${label}. Installing…`);
+    outChannel?.appendLine?.(`[Running] ${installCmd}\n`);
+
+    let installLog = '';
+    const installTask = tasks.execute(
+      installCmd,
+      (chunk) => {
+        installLog += chunk;
+        if (installLog.length > 4096) installLog = installLog.slice(-2048);
+      },
+      {
+        cwd: '/',
+        channel: 'Python',
+        execType: backend,
+      },
+    );
+
+    const installRes = await installTask.result;
+    if (installRes?.exitCode === 0) {
+      const recheck = await tasks.execute(checkCmd, () => {}, {
+        cwd: '/',
+        channel: false,
+        execType: backend,
+      }).result;
+      if (recheck?.exitCode === 0) {
+        readyBackends.add(backend);
+        outChannel?.appendLine?.(`\n[Done] Python installed on ${label}.`);
+        return { ok: true };
+      }
+    }
+
+    const tail = installLog.trim().split('\n').slice(-2).join(' ').trim();
+    const error = tail || `Failed to install Python on ${label} (exit ${installRes?.exitCode ?? 'unknown'}).`;
+    outChannel?.appendLine?.(`\n[Error] ${error}`);
+    return { ok: false, error };
+  };
+
   const handleMissingModule = async (moduleName, workspacePath) => {
     const resolved = resolveMissingModule(moduleName);
     if (!resolved) return;
 
-    if (resolved.kind === 'native-unsupported') {
+    if (resolved.kind === 'native-unsupported' || resolved.kind === 'display-builtin') {
       window.showWarningMessage?.(resolved.reason);
       return;
     }
@@ -87,19 +177,17 @@ export function createPythonRunner({
       ? `Install ${resolved.pipName} (${resolved.profileId} profile)`
       : `Install ${resolved.pipName} (pip into .mscode/venv)`;
 
+    const INSTALL_BTN = 'Install';
     const action = confirmInstall
       ? await window.showModalDialog?.({
           title: `Missing Python Module: ${moduleName}`,
           iconName: 'package',
           message: `Module "${moduleName}" is not installed. Would you like to ${label.toLowerCase()}?`,
-          buttons: [
-            { id: 'install', label: 'Install', variant: 'primary' },
-            { id: 'cancel', label: 'Dismiss', variant: 'secondary' },
-          ],
+          buttons: [INSTALL_BTN, 'Dismiss'],
         })
-      : 'install';
+      : INSTALL_BTN;
 
-    if (action !== 'install') return;
+    if (action !== INSTALL_BTN && action !== 'install') return;
 
     if (resolved.profileId) {
       await installPackageProfile({
@@ -107,6 +195,7 @@ export function createPythonRunner({
         window,
         tasks,
         settingsApi,
+        terminalSwitch,
         workspacePath,
         getSetting,
         setProgress,
@@ -117,6 +206,7 @@ export function createPythonRunner({
         label: resolved.pipName,
         window,
         tasks,
+        terminalSwitch,
         workspacePath,
         getSetting,
         setProgress,
@@ -124,11 +214,25 @@ export function createPythonRunner({
     }
   };
 
-  const runActiveFile = async ({ forceDisplay = false, interactive = false } = {}) => {
+  const runActiveFile = async ({
+    forceDisplay = false,
+    interactive = false,
+    fromCodeRunner = false,
+    overrideBackend = null,
+    allowFallback = true,
+  } = {}) => {
     const editor = window.activeTextEditor;
     if (!editor?.document?.uri) {
       window.showErrorMessage?.('No active Python file to run.');
       return;
+    }
+
+    if (!fromCodeRunner && commands?.executeCommand) {
+      try {
+        await commands.executeCommand('workbench.action.files.save');
+      } catch {
+        // ignore if save command unavailable
+      }
     }
 
     // Handle active run policy (`python.run.restartBehavior`: restart | ask | parallel)
@@ -137,18 +241,16 @@ export function createPythonRunner({
       if (behavior === 'restart') {
         stopActiveRun();
       } else if (behavior === 'ask') {
+        const RESTART_BTN = 'Stop & Restart';
+        const PARALLEL_BTN = 'Run Alongside';
         const choice = await window.showModalDialog?.({
           title: 'Python Script Already Running',
           iconName: 'play',
           message: 'A Python script is currently running. Restart it with the current file?',
-          buttons: [
-            { id: 'restart', label: 'Stop & Restart', variant: 'primary' },
-            { id: 'parallel', label: 'Run Alongside', variant: 'secondary' },
-            { id: 'cancel', label: 'Cancel', variant: 'secondary' },
-          ],
+          buttons: [RESTART_BTN, PARALLEL_BTN, 'Cancel'],
         });
-        if (!choice || choice === 'cancel') return;
-        if (choice === 'restart') stopActiveRun();
+        if (!choice || choice === 'Cancel' || choice === 'cancel') return;
+        if (choice === RESTART_BTN || choice === 'restart') stopActiveRun();
       }
     }
 
@@ -167,55 +269,87 @@ export function createPythonRunner({
       );
     }
 
-    const backend = resolvePythonBackend(getSetting);
+    const backend = overrideBackend || resolvePythonBackend(getSetting, terminalSwitch);
     const venvMode = getSetting('python.venv.mode', 'auto');
     const interactiveSetting = getSetting('python.run.interactiveAfterRun', 'off');
     let keepInteractive = interactive || interactiveSetting === 'on';
     if (!keepInteractive && interactiveSetting === 'ask' && !enableDisplay) {
+      const KEEP_BTN = 'Keep Interactive';
       const askRes = await window.showModalDialog?.({
         title: 'Keep Interactive Shell?',
         iconName: 'terminal',
         message: 'Keep an interactive Python prompt (>>>) open after this script finishes?',
-        buttons: [
-          { id: 'yes', label: 'Keep Interactive', variant: 'primary' },
-          { id: 'no', label: 'Run Normally', variant: 'secondary' },
-        ],
+        buttons: [KEEP_BTN, 'Run Normally'],
       });
-      keepInteractive = askRes === 'yes';
+      keepInteractive = askRes === KEEP_BTN || askRes === 'yes';
+    }
+
+    setProgress?.(enableDisplay ? 'Preparing Python Display…' : 'Preparing Python…');
+
+    // Ensure Python is installed on the resolved terminal backend before executing
+    const interpRes = await ensurePythonInterpreter(backend);
+    if (!interpRes.ok) {
+      setProgress?.(null);
+      if (allowFallback && typeof terminalSwitch?.offerFallbackOnError === 'function') {
+        const retry = await terminalSwitch.offerFallbackOnError({
+          currentBackend: backend,
+          fileExtension: '.py',
+          title: 'Python Runner',
+          errorSummary: interpRes.error,
+        });
+        if (retry?.retry) {
+          return runActiveFile({
+            forceDisplay,
+            interactive,
+            fromCodeRunner: true,
+            overrideBackend: retry.backend,
+            allowFallback: false,
+          });
+        }
+      }
+      window.showErrorMessage?.(`Python is not available on ${backend}. Check the "Python" Output panel.`);
+      return;
     }
 
     const runId = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-    const handshakePath = `$HOME/.mscode/run/hs_${runId}.json`;
+    const runDirExpr = '${HOME:-${TMPDIR:-/tmp}}/.mscode/run';
+    const handshakePath = `${runDirExpr}/hs_${runId}.json`;
 
     setProgress?.(enableDisplay ? 'Starting Python Display…' : 'Running Python…');
 
     if (enableDisplay) {
-      await ensurePylibInstalled(tasks, backend);
+      const pylibOk = await ensurePylibInstalled(tasks, backend);
+      if (!pylibOk) {
+        const outChannel = window.createOutputChannel?.('Python');
+        outChannel?.appendLine?.('[Python] Warning: Failed to sync Display runtime files to pylib directory.');
+      }
     }
 
     // Build PYTHONPATH entries
     const pyPathParts = [];
-    if (enableDisplay) pyPathParts.push('$HOME/.mscode/pylib');
+    if (enableDisplay) pyPathParts.push(PYLIB_TARGET_EXPR);
     if (runCtx.addWorkspaceToPath && workspacePath) pyPathParts.push(workspacePath);
     pyPathParts.push(runCtx.fileDir);
 
-    // Choose interpreter: project venv first when enabled
-    const venvPy = workspacePath ? `${workspacePath.replace(/\/+$/, '')}/.mscode/venv/bin/python` : '';
-    const pythonSelector =
-      venvMode !== 'off' && venvPy
-        ? `( [ -x ${quotePosix(venvPy)} ] && exec ${quotePosix(venvPy)} "$@" || command -v python3 >/dev/null 2>&1 && exec python3 "$@" || exec python "$@" )`
-        : `( command -v python3 >/dev/null 2>&1 && exec python3 "$@" || exec python "$@" )`;
+    // Choose interpreter: app-private project venv first when enabled (never on noexec shared storage)
+    const venvPyExpr = `${resolveVenvDirExpr(workspacePath)}/bin/python`;
+    const pythonSelector = buildPythonSelector(venvPyExpr, venvMode);
 
     // Interactive TTY path (keeps real input() and >>> prompt with script globals)
     if (keepInteractive || (!enableDisplay && typeof window.createTerminal === 'function')) {
-      const termName = 'Python';
-      let terminal = window.terminals?.find?.((t) => t.name === termName);
+      const termName = backend === 'native' ? 'Python (Native)' : 'Python';
+      let terminal = window.terminals?.find?.(
+        (t) => t.name === termName && (!t.execType || t.execType === backend),
+      );
       if (!terminal) {
-        terminal = window.createTerminal({ name: termName });
+        terminal = window.createTerminal({ name: termName, execType: backend });
       }
       terminal.show();
 
       const envExports = [];
+      if (venvMode !== 'off') {
+        envExports.push(`MSCODE_VENV_PY="${venvPyExpr}"`);
+      }
       if (pyPathParts.length > 0) {
         envExports.push(`PYTHONPATH="${pyPathParts.join(':')}\${PYTHONPATH:+:\$PYTHONPATH}"`);
       }
@@ -284,7 +418,8 @@ export function createPythonRunner({
     }
 
     const runCmd = [
-      'mkdir -p "$HOME/.mscode/run"',
+      `mkdir -p "${runDirExpr}"`,
+      venvMode !== 'off' ? `export MSCODE_VENV_PY="${venvPyExpr}"` : 'unset MSCODE_VENV_PY',
       `export MSCODE_DISPLAY_HANDSHAKE_FILE="${handshakePath}"`,
       `export PYTHONPATH="${pyPathParts.join(':')}\${PYTHONPATH:+:\$PYTHONPATH}"`,
       `sh -c ${quotePosix(pythonSelector)} _ -u ${quotePosix(runCtx.filePath)}`,
@@ -336,7 +471,35 @@ export function createPythonRunner({
       setRunning(null);
       setProgress?.(null);
     }
-    displayCtrl.onProcessExit(res?.exitCode ?? 0);
+    const exitCode = res?.exitCode ?? 0;
+    displayCtrl.onProcessExit(exitCode);
+
+    // If the runtime/linker failed on this backend, offer "Try on <other>" with session checkbox
+    const isEnvFailure =
+      exitCode !== 0 &&
+      (exitCode === 127 ||
+        exitCode === 126 ||
+        /CANNOT LINK|dlopen failed|not found|Exec format error/i.test(capturedOut));
+
+    if (isEnvFailure && allowFallback && typeof terminalSwitch?.offerFallbackOnError === 'function') {
+      readyBackends.delete(backend);
+      const retry = await terminalSwitch.offerFallbackOnError({
+        currentBackend: backend,
+        fileExtension: '.py',
+        title: 'Python Runner',
+        errorSummary: capturedOut.trim().split('\n').slice(-2).join(' '),
+      });
+      if (retry?.retry) {
+        return runActiveFile({
+          forceDisplay,
+          interactive,
+          fromCodeRunner: true,
+          overrideBackend: retry.backend,
+          allowFallback: false,
+        });
+      }
+      return;
+    }
 
     // Check for missing module or pip native compile failure
     const missingMod = parseMissingModule(capturedOut);
@@ -350,6 +513,7 @@ export function createPythonRunner({
           window,
           tasks,
           settingsApi,
+          terminalSwitch,
           workspacePath,
           getSetting,
           setProgress,

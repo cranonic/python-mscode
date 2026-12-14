@@ -1,47 +1,88 @@
-// src/pylibMaterializer.js — Writes bundled mscode_display Python files to $HOME/.mscode/pylib
+// src/pylibMaterializer.js — Writes bundled mscode_display Python files to ${HOME:-$TMPDIR}/.mscode/pylib
+// Chunked into small commands (<= 24 KB each) so Android/Linux MAX_ARG_STRLEN (128 KB) E2BIG is NEVER hit.
 
 import { PYLIB_FILES_BASE64, PYLIB_VERSION } from './pylibFiles.js';
 
-export const PYLIB_TARGET_EXPR = '$HOME/.mscode/pylib';
+export const PYLIB_TARGET_EXPR = '${HOME:-${TMPDIR:-/tmp}}/.mscode/pylib';
+const MAX_CHUNK_BYTES = 24576; // 24 KB per command — well below 128 KB kernel MAX_ARG_STRLEN
 
-/**
- * Builds an idempotent POSIX shell snippet that writes all bundled pylib files
- * into `$HOME/.mscode/pylib` only when the version stamp differs.
- */
-export function buildPylibSyncCommand() {
-  const lines = [
-    'PYLIB_DIR="$HOME/.mscode/pylib"',
-    `PYLIB_VER="${PYLIB_VERSION}"`,
-    'if [ ! -f "$PYLIB_DIR/.version" ] || [ "$(cat "$PYLIB_DIR/.version" 2>/dev/null)" != "$PYLIB_VER" ]; then',
-    '  mkdir -p "$PYLIB_DIR/mscode_display"',
-  ];
-
-  for (const [relPath, b64] of Object.entries(PYLIB_FILES_BASE64)) {
-    // Use python3/python or base64 -d to materialize reliably on both Alpine (busybox) and Termux
-    lines.push(
-      `  printf '%s' '${b64}' | (base64 -d 2>/dev/null || python3 -c "import sys,base64;sys.stdout.buffer.write(base64.b64decode(sys.stdin.read()))") > "$PYLIB_DIR/${relPath}"`,
-    );
-  }
-
-  lines.push(
-    '  printf "%s" "$PYLIB_VER" > "$PYLIB_DIR/.version"',
-    'fi',
+function buildDecodeCmd(b64Path, outPath) {
+  return (
+    `(base64 -d "${b64Path}" > "${outPath}" 2>/dev/null || ` +
+    `python3 -c "import base64,sys;open(sys.argv[2],'wb').write(base64.b64decode(open(sys.argv[1],'r').read()))" "${b64Path}" "${outPath}" 2>/dev/null || ` +
+    `python -c "import base64,sys;open(sys.argv[2],'wb').write(base64.b64decode(open(sys.argv[1],'r').read()))" "${b64Path}" "${outPath}") && ` +
+    `rm -f "${b64Path}"`
   );
-
-  return lines.join('\n');
 }
 
 /**
- * Ensures `$HOME/.mscode/pylib` is synced inside the chosen execution backend.
+ * Builds an array of small, Android-safe POSIX shell commands (each < 30 KB)
+ * to write every bundled pylib file and stamp `.version` atomically.
+ */
+export function buildPylibSyncSteps() {
+  const steps = [];
+  steps.push(`PYLIB_DIR="${PYLIB_TARGET_EXPR}"; mkdir -p "$PYLIB_DIR/mscode_display"`);
+
+  for (const [relPath, b64] of Object.entries(PYLIB_FILES_BASE64)) {
+    const outPath = `$PYLIB_DIR/${relPath}`;
+    if (b64.length <= MAX_CHUNK_BYTES) {
+      const b64Path = `$PYLIB_DIR/${relPath}.b64`;
+      steps.push(
+        `PYLIB_DIR="${PYLIB_TARGET_EXPR}"; printf '%s' '${b64}' > "${b64Path}" && ${buildDecodeCmd(b64Path, outPath)}`,
+      );
+    } else {
+      const b64Path = `$PYLIB_DIR/${relPath}.b64`;
+      for (let offset = 0; offset < b64.length; offset += MAX_CHUNK_BYTES) {
+        const chunk = b64.slice(offset, offset + MAX_CHUNK_BYTES);
+        const redir = offset === 0 ? '>' : '>>';
+        steps.push(`PYLIB_DIR="${PYLIB_TARGET_EXPR}"; printf '%s' '${chunk}' ${redir} "${b64Path}"`);
+      }
+      steps.push(`PYLIB_DIR="${PYLIB_TARGET_EXPR}"; ${buildDecodeCmd(b64Path, outPath)}`);
+    }
+  }
+
+  steps.push(
+    `PYLIB_DIR="${PYLIB_TARGET_EXPR}"; test -s "$PYLIB_DIR/turtle.py" && printf '%s' '${PYLIB_VERSION}' > "$PYLIB_DIR/.version"`,
+  );
+
+  return steps;
+}
+
+/**
+ * Legacy helper returning a single string summary (used by tests); runtime uses `buildPylibSyncSteps()`.
+ */
+export function buildPylibSyncCommand() {
+  return buildPylibSyncSteps().join('\n');
+}
+
+/**
+ * Ensures `${HOME:-${TMPDIR:-/tmp}}/.mscode/pylib` is synced inside the chosen execution backend
+ * using small chunked commands so Android's 128 KB `execve` arg limit is never exceeded.
  */
 export async function ensurePylibInstalled(tasks, execType) {
   if (!tasks || typeof tasks.execute !== 'function') return false;
-  const cmd = buildPylibSyncCommand();
-  const handle = tasks.execute(cmd, () => {}, {
+
+  // Fast path: already up-to-date and turtle.py is non-empty
+  const checkCmd =
+    `PYLIB_DIR="${PYLIB_TARGET_EXPR}"; ` +
+    `[ -f "$PYLIB_DIR/.version" ] && [ "$(cat "$PYLIB_DIR/.version" 2>/dev/null)" = "${PYLIB_VERSION}" ] && [ -s "$PYLIB_DIR/turtle.py" ]`;
+  const checkRes = await tasks.execute(checkCmd, () => {}, {
     cwd: '/',
     channel: false,
     execType,
-  });
-  const res = await handle.result;
-  return res?.exitCode === 0;
+  }).result;
+  if (checkRes?.exitCode === 0) return true;
+
+  const steps = buildPylibSyncSteps();
+  for (const cmd of steps) {
+    const res = await tasks.execute(cmd, () => {}, {
+      cwd: '/',
+      channel: false,
+      execType,
+    }).result;
+    if (res?.exitCode !== 0) {
+      return false;
+    }
+  }
+  return true;
 }
