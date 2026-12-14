@@ -1,19 +1,20 @@
 {
-  "id": "language-support.python",
-  "name": "Python",
-  "description": "IntelliSense, linting, debugging and code navigation for Python via Pyright.",
-  "version": "1.0.0",
+  "id": "ms-python.python",
+  "name": "Python Language",
+  "description": "IntelliSense, linting, Turtle/Matplotlib/Pillow Display Window, Package Profiles, and Python Doctor for Mono Studio.",
+  "version": "1.1.0",
   "category": "Language Support",
-  "tags": ["python", "linting", "debugging", "pyright"],
+  "tags": ["python", "linting", "debugging", "pyright", "turtle", "matplotlib", "pillow"],
   "activates": ["python", "py"],
+  "permissions": ["ui.customModal", "terminal.exec"],
   "icon": "image/icon.png",
   "iconColor": "#1e415e",
   "main": "dist/main.js",
-  "source":"main.js",
-  "readme":"README.md",
-  "license":"LICENSE.txt",
+  "source": "main.js",
+  "readme": "README.md",
+  "license": "LICENSE.txt",
   "contributes": {
- 	"snippets": [
+    "snippets": [
       {
         "language": "python",
         "path": "./snippets.json"
@@ -23,12 +24,35 @@
       { "id": "python", "extensions": [".py", ".pyw", ".pyi"], "aliases": ["Python", "py"] }
     ],
     "commands": [
-      { "id": "python.lspActions", "title": "Python: Language Server Controls", "icon": "code" },
+      { "id": "python.lspActions", "title": "Python: Language Server & Tools", "icon": "code" },
       { "id": "python.startServer", "title": "Python: Start Language Server", "icon": "play" },
       { "id": "python.stopServer", "title": "Python: Stop Language Server", "icon": "debug-stop" },
       { "id": "python.restartServer", "title": "Python: Restart Language Server", "icon": "refresh" },
-      { "id": "python.runFile", "title": "Python: Run Active File", "icon": "play" }
+      { "id": "python.runFile", "title": "Python: Run Active File", "icon": "play" },
+      { "id": "python.stopRun", "title": "Python: Stop Running File", "icon": "debug-stop" },
+      { "id": "python.runInDisplay", "title": "Python: Run in Display Window", "icon": "preview" },
+      { "id": "python.runInteractive", "title": "Python: Run and Keep Interactive", "icon": "terminal" },
+      { "id": "python.installPackageProfile", "title": "Python: Install Package Profiles", "icon": "package" },
+      { "id": "python.runDoctor", "title": "Python: Run Doctor", "icon": "pulse" }
     ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "python.runFile",
+          "label": "Run Python File",
+          "icon": "play",
+          "when": "editorLangId == 'python' && !python.isRunning",
+          "order": 10
+        },
+        {
+          "command": "python.stopRun",
+          "label": "Stop Python File",
+          "icon": "debug-stop",
+          "when": "editorLangId == 'python' && python.isRunning",
+          "order": 10
+        }
+      ]
+    },
     "configuration": "settings.json"
   }
 }

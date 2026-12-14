@@ -1,20 +1,20 @@
 {
   "lsp.python.enabled": {
     "title": "Enable Python Language Features",
-    "type": "boolean", 
-    "default": true, 
+    "type": "boolean",
+    "default": true,
     "description": "Enable IntelliSense and linting via Pyright."
   },
   "lsp.python.signatureHelp": {
     "title": "Signature Help",
-    "type": "boolean", 
-    "default": true, 
+    "type": "boolean",
+    "default": true,
     "description": "Show signature help for Python parameters."
   },
   "lsp.python.typeCheckingMode": {
     "title": "Type Checking Mode",
-    "type": "select", 
-    "default": "basic", 
+    "type": "select",
+    "default": "basic",
     "description": "Pyright type checking strictness.",
     "enum": ["off", "basic", "strict"],
     "enumDescriptions": [
@@ -25,8 +25,173 @@
   },
   "lsp.python.autoImport": {
     "title": "Auto Import",
-    "type": "boolean", 
-    "default": true, 
+    "type": "boolean",
+    "default": true,
     "description": "Automatically add imports for completions."
+  },
+  "python.display.mode": {
+    "title": "Python Display Mode",
+    "type": "select",
+    "default": "auto",
+    "description": "Controls when the Mono Studio Display modal is enabled for Turtle, Matplotlib, and Pillow scripts.",
+    "enum": ["auto", "always", "off"],
+    "enumDescriptions": [
+      "Automatically enable display when turtle, matplotlib, or PIL imports are detected.",
+      "Always enable display hooks when running Python files.",
+      "Disable display modal hooks."
+    ]
+  },
+  "python.display.turtle": {
+    "title": "Turtle Graphics Output",
+    "type": "select",
+    "default": "web",
+    "description": "Render Python turtle graphics inside the Mono Studio Display canvas.",
+    "enum": ["web", "off"],
+    "enumDescriptions": [
+      "Render turtle graphics in the built-in HTML5 canvas modal.",
+      "Disable the headless turtle display shim."
+    ]
+  },
+  "python.display.matplotlib": {
+    "title": "Matplotlib Output Mode",
+    "type": "select",
+    "default": "modal",
+    "description": "Choose how matplotlib plt.show() renders figures.",
+    "enum": ["modal", "file", "off"],
+    "enumDescriptions": [
+      "Show interactive figure gallery inside the Display modal.",
+      "Render headless PNG files and open them in the image previewer.",
+      "Do not override MPLBACKEND."
+    ]
+  },
+  "python.display.pillow": {
+    "title": "Pillow Image.show() Mode",
+    "type": "select",
+    "default": "modal",
+    "description": "Choose how Pillow Image.show() displays images.",
+    "enum": ["modal", "file", "off"],
+    "enumDescriptions": [
+      "Show images inside the Display modal gallery.",
+      "Save a preview PNG and open it in the image previewer.",
+      "Leave Pillow's default viewer unchanged."
+    ]
+  },
+  "python.display.presentation": {
+    "title": "Display Window Presentation",
+    "type": "select",
+    "default": "auto",
+    "description": "Choose whether the Display window opens full-screen (page) or as a centered dialog.",
+    "enum": ["auto", "modal", "page"],
+    "enumDescriptions": [
+      "Full-screen page on phones and large dialog on tablets/desktops.",
+      "Always open as a large centered dialog.",
+      "Always open as a full-screen page."
+    ]
+  },
+  "python.display.keepOpenAfterExit": {
+    "title": "Keep Display Open After Script Exits",
+    "type": "boolean",
+    "default": true,
+    "description": "Keep the final drawing or figure visible after Python exits so you can inspect or export PNG/SVG."
+  },
+  "python.display.autoClose": {
+    "title": "Auto-Close Display Window",
+    "type": "select",
+    "default": "never",
+    "description": "Controls whether the Display window closes automatically when a script finishes.",
+    "enum": ["never", "onSuccess"],
+    "enumDescriptions": [
+      "Never close automatically; wait for the user.",
+      "Close automatically when the script exits with status code 0."
+    ]
+  },
+  "python.display.maxFps": {
+    "title": "Display Max FPS",
+    "type": "number",
+    "default": 30,
+    "description": "Maximum frame flush rate (frames per second) for turtle canvas updates."
+  },
+  "python.display.maxDpr": {
+    "title": "Display Max Pixel Ratio",
+    "type": "number",
+    "default": 2.5,
+    "description": "Cap canvas devicePixelRatio to keep mobile memory usage low."
+  },
+  "python.display.saveFolder": {
+    "title": "Display Export Save Folder",
+    "type": "string",
+    "default": "workspace/.mscode/output",
+    "description": "Default folder used when saving PNG or SVG exports from the Display window."
+  },
+  "python.packages.backend": {
+    "title": "Python Package Backend",
+    "type": "select",
+    "default": "auto",
+    "description": "Terminal backend used to run Python scripts and install scientific package profiles.",
+    "enum": ["auto", "native", "alpine"],
+    "enumDescriptions": [
+      "Follow the workspace default terminal backend.",
+      "Use native Termux environment.",
+      "Use Alpine proot environment (recommended for prebuilt NumPy, Matplotlib & Pillow)."
+    ]
+  },
+  "python.venv.mode": {
+    "title": "Project Virtual Environment Mode (PEP 668)",
+    "type": "select",
+    "default": "auto",
+    "description": "Manage a workspace .mscode/venv with --system-site-packages so system packages stay visible while pip installs cleanly.",
+    "enum": ["auto", "system", "off"],
+    "enumDescriptions": [
+      "Automatically create and use .mscode/venv with --system-site-packages.",
+      "Install into system Python using --break-system-packages.",
+      "Do not create or activate a project virtual environment."
+    ]
+  },
+  "python.packages.confirmInstall": {
+    "title": "Confirm Before Installing Missing Modules",
+    "type": "boolean",
+    "default": true,
+    "description": "Ask for confirmation before installing a missing Python module detected in run output."
+  },
+  "python.run.restartBehavior": {
+    "title": "Re-run Behavior While Running",
+    "type": "select",
+    "default": "restart",
+    "description": "Action to take when running a Python file while another run is already active.",
+    "enum": ["restart", "ask", "parallel"],
+    "enumDescriptions": [
+      "Stop the active Python run and start the new one.",
+      "Ask whether to restart or run alongside.",
+      "Allow multiple runs in parallel."
+    ]
+  },
+  "python.run.interactiveAfterRun": {
+    "title": "Keep Interactive Prompt After Run",
+    "type": "select",
+    "default": "off",
+    "description": "Keep an interactive Python >>> prompt open with the script's globals after execution finishes.",
+    "enum": ["off", "ask", "on"],
+    "enumDescriptions": [
+      "Exit normally when the script finishes.",
+      "Ask before each run.",
+      "Always launch with python -i."
+    ]
+  },
+  "python.run.cwd": {
+    "title": "Python Run Working Directory",
+    "type": "select",
+    "default": "file",
+    "description": "Working directory used when executing Python files.",
+    "enum": ["file", "workspace"],
+    "enumDescriptions": [
+      "Use the folder containing the active Python file.",
+      "Use the open workspace root folder."
+    ]
+  },
+  "python.run.addWorkspaceToPath": {
+    "title": "Add Workspace Root to PYTHONPATH",
+    "type": "boolean",
+    "default": true,
+    "description": "Include the workspace root directory on PYTHONPATH so multi-file imports work."
   }
 }

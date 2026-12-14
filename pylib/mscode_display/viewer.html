@@ -1,0 +1,774 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+<title>Python Display</title>
+<style>
+:root {
+  --ms-bg: #1e1e1e;
+  --ms-surface: #252526;
+  --ms-surface-2: #2d2d30;
+  --ms-border: #3c3c3c;
+  --ms-fg: #e5e5e5;
+  --ms-muted: #9da1a6;
+  --ms-accent: #3b82f6;
+  --ms-danger: #ef4444;
+  --ms-success: #22c55e;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body {
+  margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+  background: var(--ms-bg); color: var(--ms-fg);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  touch-action: none; user-select: none;
+}
+#app { display: flex; flex-direction: column; width: 100%; height: 100%; }
+#toolbar {
+  display: flex; align-items: center; gap: 6px; padding: 6px 8px;
+  background: var(--ms-surface); border-bottom: 1px solid var(--ms-border);
+  flex-shrink: 0; overflow-x: auto; scrollbar-width: none;
+}
+#toolbar::-webkit-scrollbar { display: none; }
+.btn {
+  min-width: 44px; min-height: 44px; padding: 0 10px;
+  border: 1px solid var(--ms-border); border-radius: 8px;
+  background: var(--ms-surface-2); color: var(--ms-fg);
+  font-size: 13px; font-weight: 500; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  white-space: nowrap; flex-shrink: 0;
+}
+.btn:active { opacity: 0.8; }
+.btn-danger { background: color-mix(in srgb, var(--ms-danger) 18%, var(--ms-surface-2)); border-color: var(--ms-danger); color: var(--ms-danger); }
+.btn-accent { background: var(--ms-accent); border-color: var(--ms-accent); color: #fff; }
+.spacer { flex: 1; min-width: 8px; }
+#status {
+  font-size: 12px; color: var(--ms-muted); padding: 0 6px; white-space: nowrap;
+}
+#status.done { color: var(--ms-success); font-weight: 600; }
+#stage {
+  position: relative; flex: 1; width: 100%; overflow: hidden;
+  background: var(--ms-bg); display: flex; align-items: center; justify-content: center;
+  touch-action: none;
+}
+#canvasWrap {
+  position: relative; width: 100%; height: 100%; overflow: hidden;
+}
+canvas.layer {
+  position: absolute; inset: 0; width: 100%; height: 100%; display: block;
+}
+#galleryWrap {
+  display: none; position: relative; width: 100%; height: 100%;
+  align-items: center; justify-content: center; overflow: hidden;
+}
+#galleryImg {
+  max-width: 100%; max-height: 100%; object-fit: contain;
+  transform-origin: center center; pointer-events: none;
+}
+#galleryNav {
+  position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%);
+  display: none; align-items: center; gap: 8px; padding: 4px 8px;
+  background: var(--ms-surface); border: 1px solid var(--ms-border); border-radius: 10px;
+}
+#keypad {
+  display: none; flex-shrink: 0; padding: 8px; gap: 6px;
+  background: var(--ms-surface); border-top: 1px solid var(--ms-border);
+  align-items: center; justify-content: center; flex-wrap: wrap;
+}
+#keypad.open { display: flex; }
+#promptOverlay {
+  display: none; position: fixed; inset: 0; z-index: 30;
+  background: rgba(0,0,0,0.55); align-items: center; justify-content: center; padding: 16px;
+}
+#promptOverlay.open { display: flex; }
+#promptCard {
+  width: 100%; max-width: 360px; background: var(--ms-surface);
+  border: 1px solid var(--ms-border); border-radius: 12px; padding: 16px;
+  display: flex; flex-direction: column; gap: 10px;
+}
+#promptCard h3 { margin: 0; font-size: 15px; }
+#promptCard p { margin: 0; font-size: 13px; color: var(--ms-muted); }
+#promptInput {
+  width: 100%; min-height: 44px; padding: 8px 10px; border-radius: 8px;
+  border: 1px solid var(--ms-border); background: var(--ms-bg); color: var(--ms-fg); font-size: 14px;
+}
+#promptActions { display: flex; justify-content: flex-end; gap: 8px; }
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="toolbar" role="toolbar" aria-label="Display controls">
+    <button id="btnPause" class="btn" aria-label="Pause or resume" title="Pause / Resume">Pause</button>
+    <button id="btnSpeed" class="btn" aria-label="Playback speed" title="Speed">1x</button>
+    <button id="btnFit" class="btn" aria-label="Fit to view" title="Fit">Fit</button>
+    <button id="btnKeys" class="btn" aria-label="Toggle on-screen keys" title="Keys">Keys</button>
+    <button id="btnSavePng" class="btn" aria-label="Save PNG" title="Save PNG">PNG</button>
+    <button id="btnSaveSvg" class="btn" aria-label="Save SVG" title="Save SVG">SVG</button>
+    <span class="spacer"></span>
+    <span id="status" role="status" aria-live="polite">Connecting…</span>
+    <button id="btnStop" class="btn btn-danger" aria-label="Stop program" title="Stop">Stop</button>
+  </div>
+
+  <div id="stage">
+    <div id="canvasWrap">
+      <canvas id="bgLayer" class="layer"></canvas>
+      <canvas id="drawLayer" class="layer"></canvas>
+      <canvas id="turtleLayer" class="layer"></canvas>
+    </div>
+    <div id="galleryWrap">
+      <img id="galleryImg" alt="Python figure output" />
+      <div id="galleryNav">
+        <button id="btnPrev" class="btn" aria-label="Previous figure">Prev</button>
+        <span id="galleryCounter">1 / 1</span>
+        <button id="btnNext" class="btn" aria-label="Next figure">Next</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="keypad" role="group" aria-label="On-screen keyboard controls">
+    <button class="btn" data-key="Up" aria-label="Up arrow">↑</button>
+    <button class="btn" data-key="Down" aria-label="Down arrow">↓</button>
+    <button class="btn" data-key="Left" aria-label="Left arrow">←</button>
+    <button class="btn" data-key="Right" aria-label="Right arrow">→</button>
+    <button class="btn" data-key="space" aria-label="Space">Space</button>
+    <button class="btn" data-key="Return" aria-label="Enter">Enter</button>
+  </div>
+</div>
+
+<div id="promptOverlay" role="dialog" aria-modal="true">
+  <div id="promptCard">
+    <h3 id="promptTitle">Input</h3>
+    <p id="promptText"></p>
+    <input id="promptInput" type="text" />
+    <div id="promptActions">
+      <button id="promptCancel" class="btn">Cancel</button>
+      <button id="promptOk" class="btn btn-accent">OK</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const V = 1;
+  const qs = new URLSearchParams(location.search);
+  const token = qs.get('t') || '';
+  const hostNonce = qs.get('nonce') || '';
+  const hostOrigin = qs.get('hostOrigin') || '';
+
+  // Apply theme CSS vars from query params if supplied
+  const themeKeys = ['bg','surface','surface-2','border','fg','muted','accent','danger','success'];
+  themeKeys.forEach((k) => {
+    const val = qs.get('ms_' + k);
+    if (val) document.documentElement.style.setProperty('--ms-' + k, val);
+  });
+
+  const elStatus = document.getElementById('status');
+  const elCanvasWrap = document.getElementById('canvasWrap');
+  const elGalleryWrap = document.getElementById('galleryWrap');
+  const elGalleryImg = document.getElementById('galleryImg');
+  const elGalleryNav = document.getElementById('galleryNav');
+  const elGalleryCounter = document.getElementById('galleryCounter');
+  const elKeypad = document.getElementById('keypad');
+  const btnPause = document.getElementById('btnPause');
+  const btnSpeed = document.getElementById('btnSpeed');
+  const btnFit = document.getElementById('btnFit');
+  const btnKeys = document.getElementById('btnKeys');
+  const btnSavePng = document.getElementById('btnSavePng');
+  const btnSaveSvg = document.getElementById('btnSaveSvg');
+  const btnStop = document.getElementById('btnStop');
+  const btnPrev = document.getElementById('btnPrev');
+  const btnNext = document.getElementById('btnNext');
+
+  const bgCanvas = document.getElementById('bgLayer');
+  const drawCanvas = document.getElementById('drawLayer');
+  const turtleCanvas = document.getElementById('turtleLayer');
+  const bgCtx = bgCanvas.getContext('2d');
+  const drawCtx = drawCanvas.getContext('2d');
+  const turtleCtx = turtleCanvas.getContext('2d');
+
+  let mode = 'turtle';
+  let maxDpr = 2.5;
+  let finished = false;
+  let paused = false;
+  const speeds = [0.5, 1, 2, 5];
+  let speedIdx = 1;
+
+  // Logical turtle canvas state
+  let logicalW = 800;
+  let logicalH = 600;
+  let bgColor = '#ffffff';
+  let scrollRegion = [-400, -300, 400, 300];
+  const items = new Map();
+  let order = [];
+  const imageCache = new Map();
+
+  // Viewport transform (pan/zoom does NOT alter logical turtle coords)
+  let viewScale = 1;
+  let viewTx = 0;
+  let viewTy = 0;
+  let userTransformed = false;
+  let dirtyBg = true;
+  let dirtyScene = true;
+  let rafPending = false;
+
+  // Gallery state
+  const frames = [];
+  let frameIdx = 0;
+  let gScale = 1;
+  let gTx = 0;
+  let gTy = 0;
+
+  function notifyHost(payload) {
+    if (!window.parent || window.parent === window) return;
+    try {
+      const target = hostOrigin || '*';
+      window.parent.postMessage({ __mscodeModalNonce: hostNonce, ...payload }, target);
+    } catch {}
+  }
+
+  window.addEventListener('message', (ev) => {
+    const data = ev.data;
+    if (!data || typeof data !== 'object') return;
+    if (hostNonce && data.__mscodeModalNonce !== hostNonce) return;
+    if (data.type === 'theme' && data.vars && typeof data.vars === 'object') {
+      for (const [k, v] of Object.entries(data.vars)) {
+        if (typeof v === 'string' && k.startsWith('--ms-')) {
+          document.documentElement.style.setProperty(k, v);
+        }
+      }
+    } else if (data.type === 'stop') {
+      sendEvent({ t: 'control', action: 'stop' });
+    }
+  });
+
+  async function sendEvent(msg) {
+    if (finished && msg.t !== 'closed') return;
+    try {
+      await fetch('/event?t=' + encodeURIComponent(token), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-MSCode-Token': token },
+        body: JSON.stringify({ v: V, ...msg }),
+      });
+    } catch {}
+  }
+
+  function setMode(newMode) {
+    mode = newMode === 'gallery' ? 'gallery' : 'turtle';
+    elCanvasWrap.style.display = mode === 'turtle' ? 'block' : 'none';
+    elGalleryWrap.style.display = mode === 'gallery' ? 'flex' : 'none';
+    btnPause.style.display = mode === 'turtle' ? 'inline-flex' : 'none';
+    btnSpeed.style.display = mode === 'turtle' ? 'inline-flex' : 'none';
+    btnKeys.style.display = mode === 'turtle' ? 'inline-flex' : 'none';
+    if (mode === 'gallery') {
+      elKeypad.classList.remove('open');
+      renderGallery();
+    } else {
+      resizeCanvases();
+      fitView();
+    }
+  }
+
+  function resizeCanvases() {
+    const rect = elCanvasWrap.getBoundingClientRect();
+    const w = Math.max(1, Math.floor(rect.width));
+    const h = Math.max(1, Math.floor(rect.height));
+    const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
+    for (const c of [bgCanvas, drawCanvas, turtleCanvas]) {
+      c.width = Math.floor(w * dpr);
+      c.height = Math.floor(h * dpr);
+    }
+    if (!userTransformed) fitView();
+    dirtyBg = true;
+    dirtyScene = true;
+    scheduleRender();
+  }
+
+  function fitView() {
+    if (mode === 'gallery') {
+      gScale = 1; gTx = 0; gTy = 0;
+      elGalleryImg.style.transform = 'translate(0px, 0px) scale(1)';
+      return;
+    }
+    const rect = elCanvasWrap.getBoundingClientRect();
+    const w = Math.max(1, rect.width);
+    const h = Math.max(1, rect.height);
+    viewScale = Math.min(w / Math.max(1, logicalW), h / Math.max(1, logicalH));
+    viewTx = w / 2;
+    viewTy = h / 2;
+    userTransformed = false;
+    dirtyBg = true;
+    dirtyScene = true;
+    scheduleRender();
+  }
+
+  function scheduleRender() {
+    if (rafPending) return;
+    rafPending = true;
+    requestAnimationFrame(() => {
+      rafPending = false;
+      renderCanvas();
+    });
+  }
+
+  function applyTransform(ctx, dpr) {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, ctx.canvas.width / dpr, ctx.canvas.height / dpr);
+    ctx.translate(viewTx, viewTy);
+    ctx.scale(viewScale, viewScale);
+  }
+
+  function drawItem(ctx, item) {
+    const p = item.props || {};
+    if (p.state === 'hidden') return;
+    const c = item.coords || [];
+    ctx.save();
+    if (item.kind === 'line') {
+      if (c.length >= 4 && p.fill) {
+        ctx.beginPath();
+        ctx.moveTo(c[0], c[1]);
+        for (let i = 2; i < c.length; i += 2) ctx.lineTo(c[i], c[i + 1]);
+        ctx.strokeStyle = p.fill;
+        ctx.lineWidth = Number(p.width || 1);
+        ctx.lineCap = p.capstyle === 'butt' ? 'butt' : p.capstyle === 'projecting' ? 'square' : 'round';
+        ctx.lineJoin = p.joinstyle || 'round';
+        ctx.stroke();
+      }
+    } else if (item.kind === 'polygon') {
+      if (c.length >= 4) {
+        ctx.beginPath();
+        ctx.moveTo(c[0], c[1]);
+        for (let i = 2; i < c.length; i += 2) ctx.lineTo(c[i], c[i + 1]);
+        ctx.closePath();
+        if (p.fill) {
+          ctx.fillStyle = p.fill;
+          ctx.fill();
+        }
+        if (p.outline) {
+          ctx.strokeStyle = p.outline;
+          ctx.lineWidth = Number(p.width || 1);
+          ctx.lineJoin = 'round';
+          ctx.stroke();
+        }
+      }
+    } else if (item.kind === 'oval') {
+      if (c.length >= 4) {
+        const cx = (c[0] + c[2]) / 2, cy = (c[1] + c[3]) / 2;
+        const rx = Math.abs(c[2] - c[0]) / 2, ry = Math.abs(c[3] - c[1]) / 2;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+        if (p.fill) { ctx.fillStyle = p.fill; ctx.fill(); }
+        if (p.outline) { ctx.strokeStyle = p.outline; ctx.lineWidth = Number(p.width || 1); ctx.stroke(); }
+      }
+    } else if (item.kind === 'rect') {
+      if (c.length >= 4) {
+        const x = Math.min(c[0], c[2]), y = Math.min(c[1], c[3]);
+        const rw = Math.abs(c[2] - c[0]), rh = Math.abs(c[3] - c[1]);
+        if (p.fill) { ctx.fillStyle = p.fill; ctx.fillRect(x, y, rw, rh); }
+        if (p.outline) { ctx.strokeStyle = p.outline; ctx.lineWidth = Number(p.width || 1); ctx.strokeRect(x, y, rw, rh); }
+      }
+    } else if (item.kind === 'text') {
+      if (c.length >= 2 && p.text) {
+        let fontStr = '12px sans-serif';
+        if (Array.isArray(p.font)) {
+          const fam = p.font[0] || 'sans-serif';
+          const sz = Math.abs(Number(p.font[1] || 12));
+          const style = String(p.font[2] || 'normal');
+          fontStr = `${style.includes('italic') ? 'italic ' : ''}${style.includes('bold') ? 'bold ' : ''}${sz}px ${fam}`;
+        } else if (typeof p.font === 'string' && p.font) {
+          fontStr = p.font;
+        }
+        ctx.font = fontStr;
+        ctx.fillStyle = p.fill || '#000000';
+        const anchor = String(p.anchor || 'center').toLowerCase();
+        ctx.textAlign = anchor.includes('w') ? 'left' : anchor.includes('e') ? 'right' : 'center';
+        ctx.textBaseline = anchor.includes('n') ? 'top' : anchor.includes('s') ? 'bottom' : 'middle';
+        const lines = String(p.text).split('\n');
+        const lineH = 16;
+        lines.forEach((ln, i) => ctx.fillText(ln, c[0], c[1] + i * lineH));
+      }
+    } else if (item.kind === 'image' && c.length >= 2 && p.imageData) {
+      let img = imageCache.get(p.imageData);
+      if (!img) {
+        img = new Image();
+        img.onload = () => { dirtyScene = true; scheduleRender(); };
+        img.src = p.imageData;
+        imageCache.set(p.imageData, img);
+      }
+      if (img.complete && img.naturalWidth > 0) {
+        ctx.drawImage(img, c[0] - img.naturalWidth / 2, c[1] - img.naturalHeight / 2);
+      }
+    }
+    ctx.restore();
+  }
+
+  function renderCanvas() {
+    if (mode !== 'turtle') return;
+    const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
+    if (dirtyBg) {
+      applyTransform(bgCtx, dpr);
+      bgCtx.fillStyle = bgColor || '#ffffff';
+      bgCtx.fillRect(-logicalW / 2, -logicalH / 2, logicalW, logicalH);
+      dirtyBg = false;
+    }
+    if (dirtyScene) {
+      applyTransform(drawCtx, dpr);
+      applyTransform(turtleCtx, dpr);
+      // Draw static items on drawLayer and last-ordered turtle polygons on turtleLayer
+      for (let i = 0; i < order.length; i++) {
+        const item = items.get(order[i]);
+        if (!item) continue;
+        const target = (i >= order.length - 4 && item.kind === 'polygon') ? turtleCtx : drawCtx;
+        drawItem(target, item);
+      }
+      dirtyScene = false;
+    }
+  }
+
+  function applyOp(op) {
+    switch (op.op) {
+      case 'canvas':
+        if (op.width > 0) logicalW = op.width;
+        if (op.height > 0) logicalH = op.height;
+        if (op.bg) bgColor = op.bg;
+        if (Array.isArray(op.scrollregion) && op.scrollregion.length === 4) scrollRegion = op.scrollregion;
+        if (!userTransformed) fitView();
+        dirtyBg = true;
+        break;
+      case 'create':
+        items.set(op.id, { id: op.id, kind: op.kind, coords: op.coords || [], props: op.props || {} });
+        order.push(op.id);
+        dirtyScene = true;
+        break;
+      case 'coords': {
+        const it = items.get(op.id);
+        if (it) { it.coords = op.coords || []; dirtyScene = true; }
+        break;
+      }
+      case 'config': {
+        const it = items.get(op.id);
+        if (it) { Object.assign(it.props, op.props || {}); dirtyScene = true; }
+        break;
+      }
+      case 'delete':
+        (op.ids || []).forEach((id) => {
+          items.delete(id);
+          const idx = order.indexOf(id);
+          if (idx >= 0) order.splice(idx, 1);
+        });
+        dirtyScene = true;
+        break;
+      case 'clear':
+        items.clear();
+        order = [];
+        dirtyBg = true;
+        dirtyScene = true;
+        break;
+      case 'raise': {
+        const idx = order.indexOf(op.id);
+        if (idx >= 0) { order.splice(idx, 1); order.push(op.id); dirtyScene = true; }
+        break;
+      }
+      case 'lower': {
+        const idx = order.indexOf(op.id);
+        if (idx >= 0) { order.splice(idx, 1); order.unshift(op.id); dirtyScene = true; }
+        break;
+      }
+    }
+  }
+
+  function renderGallery() {
+    if (frames.length === 0) return;
+    frameIdx = Math.max(0, Math.min(frameIdx, frames.length - 1));
+    const f = frames[frameIdx];
+    elGalleryImg.src = 'data:' + (f.mime || 'image/png') + ';base64,' + f.data;
+    elGalleryImg.alt = f.label || 'Python output figure';
+    elGalleryCounter.textContent = `${frameIdx + 1} / ${frames.length}`;
+    elGalleryNav.style.display = frames.length > 1 ? 'flex' : 'none';
+    btnSaveSvg.style.display = f.svg ? 'inline-flex' : 'none';
+  }
+
+  // Export PNG / SVG
+  function buildSvgFromScene() {
+    const esc = (s) => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    const vbX = -logicalW / 2, vbY = -logicalH / 2;
+    const parts = [
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${logicalW}" height="${logicalH}" viewBox="${vbX} ${vbY} ${logicalW} ${logicalH}">`,
+      `<rect x="${vbX}" y="${vbY}" width="${logicalW}" height="${logicalH}" fill="${esc(bgColor)}" />`
+    ];
+    for (const id of order) {
+      const it = items.get(id);
+      if (!it || it.props?.state === 'hidden') continue;
+      const c = it.coords || [];
+      const p = it.props || {};
+      if (it.kind === 'line' && c.length >= 4 && p.fill) {
+        const pts = [];
+        for (let i = 0; i < c.length; i += 2) pts.push(`${c[i]},${c[i+1]}`);
+        parts.push(`<polyline fill="none" stroke="${esc(p.fill)}" stroke-width="${Number(p.width||1)}" stroke-linecap="round" stroke-linejoin="round" points="${pts.join(' ')}" />`);
+      } else if (it.kind === 'polygon' && c.length >= 4) {
+        const pts = [];
+        for (let i = 0; i < c.length; i += 2) pts.push(`${c[i]},${c[i+1]}`);
+        parts.push(`<polygon fill="${esc(p.fill||'none')}" stroke="${esc(p.outline||'none')}" stroke-width="${Number(p.width||1)}" points="${pts.join(' ')}" />`);
+      } else if (it.kind === 'text' && c.length >= 2 && p.text) {
+        parts.push(`<text x="${c[0]}" y="${c[1]}" fill="${esc(p.fill||'#000')}" font-family="sans-serif" font-size="14">${esc(p.text)}</text>`);
+      }
+    }
+    parts.push('</svg>');
+    return parts.join('\n');
+  }
+
+  function triggerDownloadOrSave(filename, mime, base64OrText, isBase64) {
+    notifyHost({ type: 'saveFile', filename, mime, data: base64OrText, isBase64 });
+    try {
+      const blob = isBase64
+        ? new Blob([Uint8Array.from(atob(base64OrText), (c) => c.charCodeAt(0))], { type: mime })
+        : new Blob([base64OrText], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {}
+  }
+
+  btnSavePng.addEventListener('click', () => {
+    if (mode === 'gallery') {
+      const f = frames[frameIdx];
+      if (!f) return;
+      triggerDownloadOrSave(`figure_${frameIdx + 1}.png`, 'image/png', f.data, true);
+      return;
+    }
+    const out = document.createElement('canvas');
+    out.width = logicalW;
+    out.height = logicalH;
+    const octx = out.getContext('2d');
+    octx.fillStyle = bgColor || '#ffffff';
+    octx.fillRect(0, 0, logicalW, logicalH);
+    octx.translate(logicalW / 2, logicalH / 2);
+    for (const id of order) {
+      const it = items.get(id);
+      if (it) drawItem(octx, it);
+    }
+    const dataUrl = out.toDataURL('image/png');
+    triggerDownloadOrSave('turtle_output.png', 'image/png', dataUrl.split(',')[1], true);
+  });
+
+  btnSaveSvg.addEventListener('click', () => {
+    if (mode === 'gallery') {
+      const f = frames[frameIdx];
+      if (!f || !f.svg) return;
+      triggerDownloadOrSave(`figure_${frameIdx + 1}.svg`, 'image/svg+xml', f.svg, false);
+      return;
+    }
+    triggerDownloadOrSave('turtle_output.svg', 'image/svg+xml', buildSvgFromScene(), false);
+  });
+
+  // Controls
+  btnPause.addEventListener('click', () => {
+    paused = !paused;
+    btnPause.textContent = paused ? 'Resume' : 'Pause';
+    sendEvent({ t: 'control', action: paused ? 'pause' : 'resume' });
+  });
+  btnSpeed.addEventListener('click', () => {
+    speedIdx = (speedIdx + 1) % speeds.length;
+    const sp = speeds[speedIdx];
+    btnSpeed.textContent = sp + 'x';
+    sendEvent({ t: 'control', action: 'speed', value: sp });
+  });
+  btnFit.addEventListener('click', fitView);
+  btnKeys.addEventListener('click', () => {
+    elKeypad.classList.toggle('open');
+    setTimeout(resizeCanvases, 30);
+  });
+  btnStop.addEventListener('click', () => {
+    if (finished) {
+      notifyHost({ type: 'requestClose' });
+    } else {
+      sendEvent({ t: 'control', action: 'stop' });
+      notifyHost({ type: 'stopRequested' });
+    }
+  });
+  btnPrev.addEventListener('click', () => { frameIdx = (frameIdx - 1 + frames.length) % frames.length; renderGallery(); });
+  btnNext.addEventListener('click', () => { frameIdx = (frameIdx + 1) % frames.length; renderGallery(); });
+
+  // On-screen keypad & hardware keyboard
+  elKeypad.addEventListener('click', (ev) => {
+    const btn = ev.target.closest('[data-key]');
+    if (!btn) return;
+    const k = btn.getAttribute('data-key');
+    sendEvent({ t: 'event', kind: 'key', phase: 'press', keysym: k, char: k.length === 1 ? k : '' });
+    sendEvent({ t: 'event', kind: 'key', phase: 'release', keysym: k, char: k.length === 1 ? k : '' });
+  });
+
+  const keyMap = { ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', ' ': 'space', Enter: 'Return', Escape: 'Escape' };
+  window.addEventListener('keydown', (ev) => {
+    if (document.getElementById('promptOverlay').classList.contains('open')) return;
+    const keysym = keyMap[ev.key] || ev.key;
+    sendEvent({ t: 'event', kind: 'key', phase: 'press', keysym, char: ev.key.length === 1 ? ev.key : '' });
+  });
+  window.addEventListener('keyup', (ev) => {
+    if (document.getElementById('promptOverlay').classList.contains('open')) return;
+    const keysym = keyMap[ev.key] || ev.key;
+    sendEvent({ t: 'event', kind: 'key', phase: 'release', keysym, char: ev.key.length === 1 ? ev.key : '' });
+  });
+
+  // Pointer / touch: tap -> click event, pinch/drag -> pan & zoom
+  const pointers = new Map();
+  let lastDist = 0;
+  let tapStart = null;
+
+  const stage = document.getElementById('stage');
+  stage.addEventListener('pointerdown', (ev) => {
+    stage.setPointerCapture(ev.pointerId);
+    pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    if (pointers.size === 1) {
+      tapStart = { x: ev.clientX, y: ev.clientY, moved: false };
+    } else {
+      tapStart = null;
+      const pts = [...pointers.values()];
+      lastDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    }
+  });
+  stage.addEventListener('pointermove', (ev) => {
+    const prev = pointers.get(ev.pointerId);
+    if (!prev) return;
+    const dx = ev.clientX - prev.x;
+    const dy = ev.clientY - prev.y;
+    pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+
+    if (pointers.size === 2) {
+      const pts = [...pointers.values()];
+      const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      if (lastDist > 0) {
+        const factor = dist / lastDist;
+        if (mode === 'turtle') {
+          viewScale = Math.max(0.2, Math.min(8, viewScale * factor));
+          userTransformed = true; dirtyBg = true; dirtyScene = true; scheduleRender();
+        } else {
+          gScale = Math.max(0.5, Math.min(8, gScale * factor));
+          elGalleryImg.style.transform = `translate(${gTx}px, ${gTy}px) scale(${gScale})`;
+        }
+      }
+      lastDist = dist;
+      return;
+    }
+
+    if (tapStart && Math.hypot(ev.clientX - tapStart.x, ev.clientY - tapStart.y) > 8) {
+      tapStart.moved = true;
+    }
+    if (tapStart && tapStart.moved) {
+      if (mode === 'turtle') {
+        viewTx += dx; viewTy += dy;
+        userTransformed = true; dirtyBg = true; dirtyScene = true; scheduleRender();
+      } else {
+        gTx += dx; gTy += dy;
+        elGalleryImg.style.transform = `translate(${gTx}px, ${gTy}px) scale(${gScale})`;
+      }
+    }
+  });
+  stage.addEventListener('pointerup', (ev) => {
+    if (tapStart && !tapStart.moved && mode === 'turtle') {
+      const rect = elCanvasWrap.getBoundingClientRect();
+      const px = ev.clientX - rect.left;
+      const py = ev.clientY - rect.top;
+      // Convert viewport pixel -> logical turtle canvas screen coords (0..logicalW, 0..logicalH)
+      const lx = (px - viewTx) / viewScale + logicalW / 2;
+      const ly = (py - viewTy) / viewScale + logicalH / 2;
+      sendEvent({ t: 'event', kind: 'click', button: ev.button === 2 ? 3 : 1, x: lx, y: ly });
+    }
+    pointers.delete(ev.pointerId);
+    if (pointers.size < 2) lastDist = 0;
+  });
+  stage.addEventListener('pointercancel', (ev) => { pointers.delete(ev.pointerId); });
+
+  // Prompt dialog (textinput / numinput)
+  let activePromptId = null;
+  const promptOverlay = document.getElementById('promptOverlay');
+  const promptTitle = document.getElementById('promptTitle');
+  const promptText = document.getElementById('promptText');
+  const promptInput = document.getElementById('promptInput');
+
+  function openPrompt(msg) {
+    activePromptId = msg.id;
+    promptTitle.textContent = msg.title || 'Input';
+    promptText.textContent = msg.prompt || '';
+    promptInput.type = (msg.kind === 'float' || msg.kind === 'int') ? 'number' : 'text';
+    promptInput.value = msg.default != null ? String(msg.default) : '';
+    promptOverlay.classList.add('open');
+    setTimeout(() => promptInput.focus(), 30);
+  }
+  function closePrompt(val) {
+    promptOverlay.classList.remove('open');
+    if (activePromptId) {
+      sendEvent({ t: 'prompt_response', id: activePromptId, value: val });
+      activePromptId = null;
+    }
+  }
+  document.getElementById('promptOk').addEventListener('click', () => closePrompt(promptInput.value));
+  document.getElementById('promptCancel').addEventListener('click', () => closePrompt(null));
+  promptInput.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter') closePrompt(promptInput.value);
+    if (ev.key === 'Escape') closePrompt(null);
+  });
+
+  // SSE stream
+  const es = new EventSource('/stream?t=' + encodeURIComponent(token));
+  es.onopen = () => {
+    if (!finished) { elStatus.textContent = 'Running'; elStatus.classList.remove('done'); }
+  };
+  es.onmessage = (ev) => {
+    let msg;
+    try { msg = JSON.parse(ev.data); } catch { return; }
+    if (!msg || msg.v !== V) return;
+    if (msg.t === 'hello') {
+      if (msg.maxDpr) maxDpr = Number(msg.maxDpr) || 2.5;
+      setMode(msg.mode || 'turtle');
+      if (msg.title) document.title = msg.title;
+      notifyHost({ type: 'ready', mode: msg.mode, title: msg.title });
+    } else if (msg.t === 'ops' && Array.isArray(msg.ops)) {
+      if (mode !== 'turtle') setMode('turtle');
+      for (const op of msg.ops) applyOp(op);
+      scheduleRender();
+    } else if (msg.t === 'frame') {
+      if (mode !== 'gallery') setMode('gallery');
+      frames.push(msg);
+      frameIdx = frames.length - 1;
+      renderGallery();
+    } else if (msg.t === 'title' && msg.title) {
+      document.title = msg.title;
+      notifyHost({ type: 'title', title: msg.title });
+    } else if (msg.t === 'clear') {
+      items.clear(); order = []; frames.length = 0; dirtyBg = true; dirtyScene = true; scheduleRender();
+    } else if (msg.t === 'prompt') {
+      openPrompt(msg);
+    } else if (msg.t === 'bye') {
+      finished = true;
+      elStatus.textContent = 'Finished';
+      elStatus.classList.add('done');
+      btnStop.textContent = 'Close';
+      btnStop.classList.remove('btn-danger');
+      es.close();
+      notifyHost({ type: 'finished' });
+    }
+  };
+
+  // Heartbeat every 2s
+  const hbTimer = setInterval(() => {
+    if (finished) { clearInterval(hbTimer); return; }
+    sendEvent({ t: 'heartbeat' });
+  }, 2000);
+
+  window.addEventListener('resize', resizeCanvases);
+  window.addEventListener('beforeunload', () => {
+    if (!finished) sendEvent({ t: 'closed' });
+  });
+  resizeCanvases();
+})();
+</script>
+</body>
+</html>
