@@ -1,8 +1,8 @@
 {
-  "id": "ms-python.python",
-  "name": "Python Language",
+  "id": "language-support.python",
+  "name": "Python",
   "description": "IntelliSense, linting, debugging and code navigation for Python via Pyright.",
-  "version": "1.0.3",
+  "version": "1.0.0",
   "category": "Language Support",
   "tags": ["python", "linting", "debugging", "pyright"],
   "activates": ["python", "py"],
