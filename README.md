@@ -5,7 +5,7 @@ Full Python language support powered by **Pyright**, plus built-in **Mono Displa
 ## Features
 
 - **IntelliSense & Linting (Pyright):** Completions, hover docs, signature help, diagnostics, and auto-imports.
-- **Mono Display Window (Turtle, Matplotlib, Pillow):**
+- **Mono Display Window (Turtle, Matplotlib (beta), Pillow (beta)):**
   - **Turtle Graphics:** Runs Python's standard library `turtle` module seamlessly in a multi-layer HTML5 canvas with touch tap (`onscreenclick`), on-screen keys (`onkey`), `textinput`/`numinput`, pinch pan/zoom, Pause/Speed controls, and **Save PNG / Save SVG**.
   - **Matplotlib:** `plt.show()` automatically renders figures into a zoomable multi-figure gallery (`modal` mode) or saves PNGs for the image previewer (`file` mode).
   - **Pillow:** `Image.show()` opens images directly in the gallery viewer without modifying your original `Image` object.

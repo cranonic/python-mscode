@@ -176,6 +176,17 @@ screen.title("Mono Studio Turtle Test")
 t = turtle.Turtle()
 t.speed(0)
 t.width(2)
+t.ondrag(lambda x, y: None)
+t.onrelease(lambda x, y: None)
+t.onclick(lambda x, y: None)
+assert t.pen(pensize=2)["pensize"] == 2
+assert screen.getcanvas() is screen.cv
+assert screen.bgpic() == "nopic"
+assert t.resizemode("auto") == "auto"
+assert t.shearfactor(0.2) == 0.2
+assert len(t.shapetransform()) == 4
+assert t.get_shapepoly() is not None
+t.setundobuffer(200)
 
 colors = ["cyan", "magenta", "yellow", "lime", "orange"]
 for i in range(60):
@@ -183,6 +194,7 @@ for i in range(60):
     t.forward(i * 4)
     t.right(144)
 
+assert t.undobufferentries() >= 60
 t.hideturtle()
 screen.update()
 
@@ -207,6 +219,65 @@ print("BUILTIN_TURTLE_OK")
             )
             self.assertEqual(res.returncode, 0, f"stderr:\n{res.stderr}\nstdout:\n{res.stdout}")
             self.assertEqual(res.stdout.strip(), "BUILTIN_TURTLE_OK")
+
+    def test_live_sse_streaming_animation_waits_for_client(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            hs_file = Path(tmp) / "hs_anim.json"
+            script = Path(tmp) / "anim.py"
+            script.write_text(
+                """
+import turtle
+screen = turtle.Screen()
+screen.bgcolor("black")
+t = turtle.Turtle()
+t.speed(0)
+for i in range(6):
+    t.forward(20)
+    t.right(60)
+""",
+                encoding="utf-8",
+            )
+            env = dict(os.environ)
+            env["PYTHONPATH"] = PYLIB_DIR
+            env["MSCODE_DISPLAY_ENABLED"] = "1"
+            env["MSCODE_DISPLAY_HANDSHAKE_FILE"] = str(hs_file)
+            env.pop("MSCODE_DISPLAY_NO_WATCHDOG", None)
+
+            proc = subprocess.Popen(
+                [sys.executable, str(script)],
+                env=env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            try:
+                deadline = time.monotonic() + 5.0
+                while not hs_file.exists() and time.monotonic() < deadline:
+                    time.sleep(0.02)
+                self.assertTrue(hs_file.exists(), "Handshake file was not created")
+                hs = json.loads(hs_file.read_text(encoding="utf-8"))
+                port = hs["port"]
+                token = hs["url"].split("?t=")[1]
+
+                ops_batches = 0
+                saw_bye = False
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/stream?t={token}", timeout=8) as resp:
+                    for raw_line in resp:
+                        line = raw_line.decode("utf-8", errors="ignore").strip()
+                        if not line.startswith("data: "):
+                            continue
+                        msg = json.loads(line[6:])
+                        if msg.get("t") == "ops":
+                            ops_batches += 1
+                        elif msg.get("t") == "bye":
+                            saw_bye = True
+                            break
+
+                self.assertTrue(saw_bye, "Did not receive bye event over SSE")
+                self.assertGreaterEqual(ops_batches, 3, f"Expected incremental animated ops batches, got {ops_batches}")
+            finally:
+                proc.wait(timeout=10)
+            self.assertEqual(proc.returncode, 0, proc.stderr.read() if proc.stderr else "")
 
 
 if __name__ == "__main__":

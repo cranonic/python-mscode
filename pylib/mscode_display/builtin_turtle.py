@@ -13,6 +13,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 from mscode_display.fake_tk import (
     ALL,
     Canvas,
+    PhotoImage,
     Tk,
     _ask_float,
     _ask_string,
@@ -100,6 +101,7 @@ _DEFAULT_SHAPES: Dict[str, Tuple[Tuple[float, float], ...]] = {
     ),
     "square": ((10, -10), (10, 10), (-10, 10), (-10, -10)),
     "triangle": ((10, -5.77), (0, 11.55), (-10, -5.77)),
+    "blank": ((0, 0),),
 }
 
 
@@ -133,7 +135,12 @@ class _Screen:
         self._root = Tk()
         self._width = 800
         self._height = 600
+        self.canvwidth = self._width
+        self.canvheight = self._height
         self._bg = "white"
+        self._bgpicname = "nopic"
+        self._bgpic_id: Optional[int] = None
+        self._mode = "standard"
         self._colormode: float = 1.0
         self._tracer_n = 1
         self._delay_ms = 10
@@ -198,6 +205,8 @@ class _Screen:
             height = int(round(1080 * height))
         self._width = max(100, int(width))
         self._height = max(100, int(height))
+        self.canvwidth = self._width
+        self.canvheight = self._height
         self.cv.configure(
             width=self._width,
             height=self._height,
@@ -217,7 +226,42 @@ class _Screen:
     def window_height(self) -> int:
         return self._height
 
+    def getcanvas(self) -> Canvas:
+        return self.cv
+
+    def mode(self, mode: Optional[str] = None) -> str:
+        if mode is None:
+            return self._mode
+        m = str(mode).lower()
+        if m not in ("standard", "logo", "world"):
+            raise TurtleGraphicsError(f"There is no mode {mode!r}")
+        if m != self._mode:
+            self._mode = m
+            if m != "world":
+                self._world = None
+            for t in list(self._turtles):
+                t._apply_screen_mode(m)
+        return self._mode
+
+    def bgpic(self, picname: Optional[str] = None) -> str:
+        if picname is None:
+            return self._bgpicname
+        if picname == "nopic":
+            if self._bgpic_id is not None:
+                self.cv.delete(self._bgpic_id)
+                self._bgpic_id = None
+            self._bgpicname = "nopic"
+            return self._bgpicname
+        img = PhotoImage(file=str(picname))
+        if self._bgpic_id is not None:
+            self.cv.delete(self._bgpic_id)
+        self._bgpic_id = self.cv.create_image(0, 0, image=img)
+        self.cv.tag_lower(self._bgpic_id)
+        self._bgpicname = str(picname)
+        return self._bgpicname
+
     def setworldcoordinates(self, llx: float, lly: float, urx: float, ury: float) -> None:
+        self._mode = "world"
         self._world = (float(llx), float(lly), float(urx), float(ury))
 
     def colormode(self, cmode: Optional[Union[int, float]] = None) -> float:
@@ -283,11 +327,12 @@ class _Screen:
     def listen(self, xdummy: Any = None, ydummy: Any = None) -> None:
         pass
 
-    def onkey(self, fun: Optional[Callable[[], Any]], key: str) -> None:
+    def onkey(self, fun: Optional[Callable[[], Any]], key: Optional[str] = None) -> None:
+        seq = f"<KeyRelease-{key}>" if key else "<KeyRelease>"
         if fun is None:
-            self.cv.unbind(f"<KeyRelease-{key}>")
+            self.cv.unbind(seq)
         else:
-            self.cv.bind(f"<KeyRelease-{key}>", lambda _ev: fun())
+            self.cv.bind(seq, lambda _ev: fun())
 
     onkeyrelease = onkey
 
@@ -350,15 +395,67 @@ def Screen() -> _Screen:
 _SPEED_MAP = {"fastest": 0, "fast": 10, "normal": 6, "slow": 3, "slowest": 1}
 
 
+class Tbuffer:
+    """Minimal circular undo buffer compatible with stdlib turtle.Tbuffer."""
+
+    def __init__(self, bufsize: int = 10) -> None:
+        self.bufsize = max(0, int(bufsize))
+        self.buffer: List[Any] = []
+
+    def reset(self, bufsize: Optional[int] = None) -> None:
+        if bufsize is not None:
+            self.bufsize = max(0, int(bufsize))
+        self.buffer.clear()
+
+    def push(self, item: Any) -> None:
+        if self.bufsize <= 0:
+            return
+        self.buffer.append(item)
+        if len(self.buffer) > self.bufsize:
+            self.buffer.pop(0)
+
+    def pop(self) -> Any:
+        return self.buffer.pop() if self.buffer else None
+
+    def nr_of_items(self) -> int:
+        return len(self.buffer)
+
+
 class RawTurtle:
     """Full-featured pure-Python Turtle backed by fake_tk.Canvas."""
 
-    def __init__(self, screen: Optional[_Screen] = None, shape: str = "classic", visible: bool = True) -> None:
-        self.screen = screen if screen is not None else Screen()
+    DEFAULT_MODE = "standard"
+    DEFAULT_ANGLEOFFSET = 0
+    DEFAULT_ANGLEORIENT = 1
+    START_ORIENTATION = {
+        "standard": Vec2D(1.0, 0.0),
+        "world": Vec2D(1.0, 0.0),
+        "logo": Vec2D(0.0, 1.0),
+    }
+    screens: List[_Screen] = []
+
+    def __init__(
+        self,
+        canvas: Optional[Any] = None,
+        shape: str = "classic",
+        undobuffersize: int = 1000,
+        visible: bool = True,
+        screen: Optional[_Screen] = None,
+    ) -> None:
+        if screen is not None:
+            self.screen = screen
+        elif isinstance(canvas, _Screen):
+            self.screen = canvas
+        else:
+            self.screen = Screen()
+        if self.screen not in RawTurtle.screens:
+            RawTurtle.screens.append(self.screen)
         self._x = 0.0
         self._y = 0.0
-        self._heading = 0.0
+        self._heading = 90.0 if self.screen._mode == "logo" else 0.0
         self._angle_factor = 1.0  # 1.0 = degrees, 180/pi = radians
+        self._angle_orient = -1.0 if self.screen._mode == "logo" else 1.0
+        self._angle_offset = 90.0 if self.screen._mode == "logo" else 0.0
         self._pendown = True
         self._pensize = 1.0
         self._pencolor = "black"
@@ -366,8 +463,10 @@ class RawTurtle:
         self._speed = 3
         self._visible = bool(visible)
         self._shape_name = shape if shape in self.screen._shapes else "classic"
+        self._resizemode = "noresize"
         self._stretch_wid = 1.0
         self._stretch_len = 1.0
+        self._shearfactor = 0.0
         self._outline = 1.0
         self._tilt = 0.0
         self._filling = False
@@ -375,11 +474,24 @@ class RawTurtle:
         self._poly_recording = False
         self._poly_points: List[Tuple[float, float]] = []
         self._items: List[int] = []
+        self._undobuffersize = max(0, int(undobuffersize)) if undobuffersize is not None else 0
         self._stamps: Dict[int, int] = {}
         self._stamp_seq = 0
         self._cursor_id: Optional[int] = None
+        self._cursor_bindings: Dict[str, List[Callable[..., Any]]] = {}
         if self not in self.screen._turtles:
             self.screen._turtles.append(self)
+        self._update_cursor()
+
+    def _apply_screen_mode(self, mode: str) -> None:
+        if mode == "logo":
+            self._angle_orient = -1.0
+            self._angle_offset = 90.0
+            self._heading = 90.0
+        else:
+            self._angle_orient = 1.0
+            self._angle_offset = 0.0
+            self._heading = 0.0
         self._update_cursor()
 
     def _delay_factor(self) -> float:
@@ -387,20 +499,42 @@ class RawTurtle:
             return 0.0
         return max(0.05, (11 - min(10, self._speed)) * 0.25)
 
-    def _cursor_coords(self) -> List[float]:
+    def _transformed_shape_points(self) -> Tuple[Tuple[float, float], ...]:
         shp = self.screen._shapes.get(self._shape_name)
-        pts = shp._data if (shp and shp._type == "polygon" and shp._data) else _DEFAULT_SHAPES["classic"]
+        if shp and shp._type == "compound" and shp._data:
+            pts = shp._data[0][0]
+        elif shp and shp._type == "polygon" and shp._data:
+            pts = shp._data
+        else:
+            pts = _DEFAULT_SHAPES["classic"]
+        auto_scale = max(1.0, self._pensize / 2.0) if self._resizemode == "auto" else 1.0
+        sw = self._stretch_wid * auto_scale
+        sl = self._stretch_len * auto_scale
+        sh = self._shearfactor
         rad = math.radians(self._heading + self._tilt - 90.0)
         c, s = math.cos(rad), math.sin(rad)
-        cx, cy = self.screen._to_canvas(self._x, self._y)
-        out: List[float] = []
+        transformed: List[Tuple[float, float]] = []
         for px, py in pts:
-            sx = px * self._stretch_wid
-            sy = py * self._stretch_len
+            sx = px * sw + py * sh * sl
+            sy = py * sl
             rx = sx * c - sy * s
             ry = sx * s + sy * c
+            transformed.append((rx, ry))
+        return tuple(transformed)
+
+    def _cursor_coords(self) -> List[float]:
+        cx, cy = self.screen._to_canvas(self._x, self._y)
+        out: List[float] = []
+        for rx, ry in self._transformed_shape_points():
             out.extend((cx + rx, cy - ry))
         return out
+
+    def _reapply_cursor_bindings(self) -> None:
+        if self._cursor_id is None:
+            return
+        for seq, handlers in self._cursor_bindings.items():
+            for idx, fn in enumerate(handlers):
+                self.screen.cv.tag_bind(self._cursor_id, seq, fn, add=(idx > 0))
 
     def _update_cursor(self) -> None:
         if not self._visible:
@@ -409,6 +543,11 @@ class RawTurtle:
                 self._cursor_id = None
             return
         coords = self._cursor_coords()
+        if len(coords) < 4:
+            if self._cursor_id is not None:
+                self.screen.cv.delete(self._cursor_id)
+                self._cursor_id = None
+            return
         if self._cursor_id is None:
             self._cursor_id = self.screen.cv.create_polygon(
                 *coords,
@@ -416,6 +555,7 @@ class RawTurtle:
                 outline=self._pencolor,
                 width=self._outline,
             )
+            self._reapply_cursor_bindings()
         else:
             self.screen.cv.coords(self._cursor_id, *coords)
             self.screen.cv.itemconfigure(
@@ -427,24 +567,64 @@ class RawTurtle:
 
     def _move_to(self, nx: float, ny: float, draw: bool = True) -> None:
         ox, oy = self._x, self._y
-        self._x = float(nx)
-        self._y = float(ny)
-        if draw and self._pendown:
+        tx, ty = float(nx), float(ny)
+        dist = math.hypot(tx - ox, ty - oy)
+        sched = _get_scheduler()
+        can_animate = (
+            self.screen._tracer_n > 0
+            and self._speed > 0
+            and sched._server.interactive_session
+            and dist > 1.0
+        )
+
+        if can_animate:
+            steps = max(1, min(18, int(round(dist / max(2.5, self._speed * 2.5)))))
             x0, y0 = self.screen._to_canvas(ox, oy)
-            x1, y1 = self.screen._to_canvas(self._x, self._y)
-            iid = self.screen.cv.create_line(
-                x0, y0, x1, y1,
-                fill=self._pencolor,
-                width=self._pensize,
-                capstyle="round",
-            )
-            self._items.append(iid)
+            iid: Optional[int] = None
+            if draw and self._pendown:
+                iid = self.screen.cv.create_line(
+                    x0, y0, x0, y0,
+                    fill=self._pencolor,
+                    width=self._pensize,
+                    capstyle="round",
+                )
+                self._items.append(iid)
+            step_delay = max(0.0, self._delay_factor() / max(1, steps))
+            for k in range(1, steps + 1):
+                if sched._destroyed or sched._server.stop_requested:
+                    break
+                frac = k / steps
+                self._x = ox + (tx - ox) * frac
+                self._y = oy + (ty - oy) * frac
+                if iid is not None:
+                    cx, cy = self.screen._to_canvas(self._x, self._y)
+                    self.screen.cv.coords(iid, x0, y0, cx, cy)
+                self._update_cursor()
+                self.screen._tick(step_delay)
+            self._x, self._y = tx, ty
+            if iid is not None:
+                x1, y1 = self.screen._to_canvas(tx, ty)
+                self.screen.cv.coords(iid, x0, y0, x1, y1)
+        else:
+            self._x = tx
+            self._y = ty
+            if draw and self._pendown:
+                x0, y0 = self.screen._to_canvas(ox, oy)
+                x1, y1 = self.screen._to_canvas(self._x, self._y)
+                iid = self.screen.cv.create_line(
+                    x0, y0, x1, y1,
+                    fill=self._pencolor,
+                    width=self._pensize,
+                    capstyle="round",
+                )
+                self._items.append(iid)
+            self._update_cursor()
+            self.screen._tick(self._delay_factor())
+
         if self._filling:
             self._fill_points.append((self._x, self._y))
         if self._poly_recording:
             self._poly_points.append((self._x, self._y))
-        self._update_cursor()
-        self.screen._tick(self._delay_factor())
 
     # ── Motion ──
     def forward(self, distance: float) -> None:
@@ -461,14 +641,16 @@ class RawTurtle:
     def right(self, angle: float) -> None:
         self._heading = (self._heading - float(angle) * self._angle_factor) % 360.0
         self._update_cursor()
-        self.screen._tick(self._delay_factor() * 0.3)
+        if self._speed > 0:
+            self.screen._tick(self._delay_factor() * 0.2)
 
     rt = right
 
     def left(self, angle: float) -> None:
         self._heading = (self._heading + float(angle) * self._angle_factor) % 360.0
         self._update_cursor()
-        self.screen._tick(self._delay_factor() * 0.3)
+        if self._speed > 0:
+            self.screen._tick(self._delay_factor() * 0.2)
 
     lt = left
 
@@ -493,7 +675,7 @@ class RawTurtle:
         self._move_to(self._x, float(y))
 
     def setheading(self, to_angle: float) -> None:
-        self._heading = (float(to_angle) * self._angle_factor) % 360.0
+        self._heading = (self._angle_offset + self._angle_orient * float(to_angle) * self._angle_factor) % 360.0
         self._update_cursor()
 
     seth = setheading
@@ -585,14 +767,16 @@ class RawTurtle:
         return self._y
 
     def heading(self) -> float:
-        return self._heading / self._angle_factor
+        deg = (self._angle_orient * (self._heading - self._angle_offset)) % 360.0
+        return deg / self._angle_factor
 
     def towards(self, x: Union[float, Tuple[float, float]], y: Optional[float] = None) -> float:
         if y is None and isinstance(x, (tuple, list)):
             tx, ty = float(x[0]), float(x[1])
         else:
             tx, ty = float(x), float(y or 0.0)
-        deg = math.degrees(math.atan2(ty - self._y, tx - self._x)) % 360.0
+        deg = math.degrees(math.atan2(ty - self._y, tx - self._x))
+        deg = (self._angle_orient * (deg - self._angle_offset)) % 360.0
         return deg / self._angle_factor
 
     def distance(self, x: Union[float, Tuple[float, float], "RawTurtle"], y: Optional[float] = None) -> float:
@@ -758,6 +942,144 @@ class RawTurtle:
             self.settiltangle(angle)
         return self._tilt / self._angle_factor
 
+    def resizemode(self, rmode: Optional[str] = None) -> str:
+        if rmode is None:
+            return self._resizemode
+        m = str(rmode).lower()
+        if m not in ("auto", "user", "noresize"):
+            raise TurtleGraphicsError(f"Unknown resizemode: {rmode!r}")
+        self._resizemode = m
+        self._update_cursor()
+        return self._resizemode
+
+    def shearfactor(self, shear: Optional[float] = None) -> float:
+        if shear is not None:
+            self._shearfactor = float(shear)
+            self._update_cursor()
+        return self._shearfactor
+
+    def shapetransform(
+        self,
+        t11: Optional[float] = None,
+        t12: Optional[float] = None,
+        t21: Optional[float] = None,
+        t22: Optional[float] = None,
+    ) -> Tuple[float, float, float, float]:
+        if t11 is not None or t12 is not None or t21 is not None or t22 is not None:
+            if t11 is not None:
+                self._stretch_len = float(t11)
+            if t22 is not None:
+                self._stretch_wid = float(t22)
+            if t12 is not None and self._stretch_len != 0:
+                self._shearfactor = float(t12) / self._stretch_len
+            self._update_cursor()
+        rad = math.radians(self._tilt)
+        c, s = math.cos(rad), math.sin(rad)
+        sl, sw, sh = self._stretch_len, self._stretch_wid, self._shearfactor
+        return (
+            sl * c,
+            sl * sh * c - sw * s,
+            sl * s,
+            sl * sh * s + sw * c,
+        )
+
+    def get_shapepoly(self) -> Optional[Tuple[Tuple[float, float], ...]]:
+        pts = self._transformed_shape_points()
+        return pts if pts else None
+
+    def pen(self, pen: Optional[Dict[str, Any]] = None, **pendict: Any) -> Dict[str, Any]:
+        merged: Dict[str, Any] = {}
+        if isinstance(pen, dict):
+            merged.update(pen)
+        merged.update(pendict)
+        if merged:
+            if "shown" in merged:
+                if merged["shown"]:
+                    self.showturtle()
+                else:
+                    self.hideturtle()
+            if "pendown" in merged:
+                self._pendown = bool(merged["pendown"])
+            if "pencolor" in merged:
+                self.pencolor(merged["pencolor"])
+            if "fillcolor" in merged:
+                self.fillcolor(merged["fillcolor"])
+            if "pensize" in merged:
+                self.pensize(merged["pensize"])
+            if "speed" in merged:
+                self.speed(merged["speed"])
+            if "resizemode" in merged:
+                self.resizemode(merged["resizemode"])
+            if "stretchfactor" in merged:
+                sf = merged["stretchfactor"]
+                self.shapesize(stretch_wid=sf[0], stretch_len=sf[1])
+            if "shearfactor" in merged:
+                self.shearfactor(merged["shearfactor"])
+            if "outline" in merged:
+                self.shapesize(outline=merged["outline"])
+            if "tilt" in merged:
+                self.settiltangle(merged["tilt"])
+        return {
+            "shown": self._visible,
+            "pendown": self._pendown,
+            "pencolor": self._pencolor,
+            "fillcolor": self._fillcolor,
+            "pensize": self._pensize,
+            "speed": self._speed,
+            "resizemode": self._resizemode,
+            "stretchfactor": (self._stretch_wid, self._stretch_len),
+            "shearfactor": self._shearfactor,
+            "outline": self._outline,
+            "tilt": self._tilt,
+        }
+
+    def setundobuffer(self, size: Optional[int]) -> None:
+        self._undobuffersize = 0 if size is None else max(0, int(size))
+        if self._undobuffersize == 0:
+            self._items.clear()
+        elif len(self._items) > self._undobuffersize:
+            self._items = self._items[-self._undobuffersize:]
+
+    def undobufferentries(self) -> int:
+        if self._undobuffersize <= 0:
+            return 0
+        return min(len(self._items), self._undobuffersize)
+
+    def _bind_cursor_event(
+        self,
+        seq: str,
+        fun: Optional[Callable[[float, float], Any]],
+        add: Any = None,
+    ) -> None:
+        if fun is None:
+            self._cursor_bindings.pop(seq, None)
+            if self._cursor_id is not None:
+                self.screen.cv.tag_unbind(self._cursor_id, seq)
+            return
+
+        def _handler(ev: Any) -> None:
+            x, y = self.screen._from_canvas(
+                self.screen.cv.canvasx(ev.x),
+                self.screen.cv.canvasy(ev.y),
+            )
+            fun(x, y)
+
+        if add:
+            self._cursor_bindings.setdefault(seq, []).append(_handler)
+        else:
+            self._cursor_bindings[seq] = [_handler]
+        if self._cursor_id is not None:
+            self.screen.cv.tag_bind(self._cursor_id, seq, _handler, add=add)
+
+    def onclick(self, fun: Optional[Callable[[float, float], Any]], btn: int = 1, add: Any = None) -> None:
+        self._bind_cursor_event(f"<Button-{btn}>", fun, add=add)
+
+    def onrelease(self, fun: Optional[Callable[[float, float], Any]], btn: int = 1, add: Any = None) -> None:
+        self._bind_cursor_event(f"<ButtonRelease-{btn}>", fun, add=add)
+
+    def ondrag(self, fun: Optional[Callable[[float, float], Any]], btn: int = 1, add: Any = None) -> None:
+        self._bind_cursor_event(f"<B{btn}-Motion>", fun, add=add)
+
     def clear(self) -> None:
         for iid in self._items:
             self.screen.cv.delete(iid)
@@ -769,7 +1091,7 @@ class RawTurtle:
         self.clear()
         self._x = 0.0
         self._y = 0.0
-        self._heading = 0.0
+        self._heading = 90.0 if self.screen._mode == "logo" else 0.0
         self._pendown = True
         self._pensize = 1.0
         self._pencolor = "black"
@@ -804,21 +1126,29 @@ class RawTurtle:
     getpen = getturtle
 
     def clone(self) -> "Turtle":
-        t = Turtle(shape=self._shape_name, visible=self._visible)
+        t = Turtle(shape=self._shape_name, undobuffersize=self._undobuffersize, visible=self._visible)
         t._x, t._y, t._heading = self._x, self._y, self._heading
         t._pencolor, t._fillcolor, t._pensize = self._pencolor, self._fillcolor, self._pensize
         t._speed = self._speed
+        t._resizemode = self._resizemode
+        t._stretch_wid, t._stretch_len, t._outline = self._stretch_wid, self._stretch_len, self._outline
+        t._shearfactor, t._tilt = self._shearfactor, self._tilt
         t._update_cursor()
         return t
 
 
 class Turtle(RawTurtle):
     def __init__(self, shape: str = "classic", undobuffersize: int = 1000, visible: bool = True) -> None:
-        super().__init__(screen=Screen(), shape=shape, visible=visible)
+        super().__init__(screen=Screen(), shape=shape, undobuffersize=undobuffersize, visible=visible)
 
 
 Pen = Turtle
 RawPen = RawTurtle
+TurtleScreen = _Screen
+TurtleScreenBase = _Screen
+ScrolledCanvas = Canvas
+TNavigator = RawTurtle
+TPen = RawTurtle
 
 _DEFAULT_TURTLE: Optional[Turtle] = None
 
@@ -889,10 +1219,33 @@ def isvisible() -> bool: return _get_pen().isvisible()
 def shape(name: Optional[str] = None) -> str: return _get_pen().shape(name)
 def shapesize(w: Optional[float] = None, l: Optional[float] = None, o: Optional[float] = None) -> Tuple[float, float, float]: return _get_pen().shapesize(w, l, o)
 def turtlesize(w: Optional[float] = None, l: Optional[float] = None, o: Optional[float] = None) -> Tuple[float, float, float]: return _get_pen().turtlesize(w, l, o)
+def resizemode(rmode: Optional[str] = None) -> str: return _get_pen().resizemode(rmode)
+def shearfactor(shear: Optional[float] = None) -> float: return _get_pen().shearfactor(shear)
+def shapetransform(t11: Optional[float] = None, t12: Optional[float] = None, t21: Optional[float] = None, t22: Optional[float] = None) -> Tuple[float, float, float, float]: return _get_pen().shapetransform(t11, t12, t21, t22)
+def get_shapepoly() -> Optional[Tuple[Tuple[float, float], ...]]: return _get_pen().get_shapepoly()
+def tilt(angle: float) -> None: _get_pen().tilt(angle)
+def settiltangle(angle: float) -> None: _get_pen().settiltangle(angle)
+def tiltangle(angle: Optional[float] = None) -> float: return _get_pen().tiltangle(angle)
+def pen(pen_dict: Optional[Dict[str, Any]] = None, **pendict: Any) -> Dict[str, Any]: return _get_pen().pen(pen_dict, **pendict)
+def setundobuffer(size: Optional[int]) -> None: _get_pen().setundobuffer(size)
+def undobufferentries() -> int: return _get_pen().undobufferentries()
+def onclick(fun: Any, btn: int = 1, add: Any = None) -> None: _get_pen().onclick(fun, btn, add)
+def onrelease(fun: Any, btn: int = 1, add: Any = None) -> None: _get_pen().onrelease(fun, btn, add)
+def ondrag(fun: Any, btn: int = 1, add: Any = None) -> None: _get_pen().ondrag(fun, btn, add)
+def begin_poly() -> None: _get_pen().begin_poly()
+def end_poly() -> None: _get_pen().end_poly()
+def get_poly() -> Tuple[Tuple[float, float], ...]: return _get_pen().get_poly()
+def getscreen() -> _Screen: return _get_pen().getscreen()
+def getturtle() -> RawTurtle: return _get_pen().getturtle()
+def getpen() -> RawTurtle: return _get_pen().getpen()
+def clone() -> Turtle: return _get_pen().clone()
 def clear() -> None: _get_pen().clear()
 def reset() -> None: _get_pen().reset()
 def undo() -> None: _get_pen().undo()
 def bgcolor(*args: Any) -> Any: return Screen().bgcolor(*args)
+def bgpic(picname: Optional[str] = None) -> str: return Screen().bgpic(picname)
+def getcanvas() -> Canvas: return Screen().getcanvas()
+def mode(m: Optional[str] = None) -> str: return Screen().mode(m)
 def title(s: str) -> None: Screen().title(s)
 def setup(*args: Any, **kw: Any) -> None: Screen().setup(*args, **kw)
 def screensize(*args: Any, **kw: Any) -> Tuple[int, int]: return Screen().screensize(*args, **kw)
@@ -910,11 +1263,10 @@ def addshape(name: str, shape: Any = None) -> None: Screen().addshape(name, shap
 def getshapes() -> List[str]: return Screen().getshapes()
 def turtles() -> List[Turtle]: return Screen().turtles()
 def listen(*args: Any) -> None: Screen().listen(*args)
-def onkey(fun: Any, key: str) -> None: Screen().onkey(fun, key)
-def onkeyrelease(fun: Any, key: str) -> None: Screen().onkeyrelease(fun, key)
+def onkey(fun: Any, key: Optional[str] = None) -> None: Screen().onkey(fun, key)
+def onkeyrelease(fun: Any, key: Optional[str] = None) -> None: Screen().onkeyrelease(fun, key)
 def onkeypress(fun: Any, key: Optional[str] = None) -> None: Screen().onkeypress(fun, key)
 def onscreenclick(fun: Any, btn: int = 1, add: Any = None) -> None: Screen().onscreenclick(fun, btn, add)
-def onclick(fun: Any, btn: int = 1, add: Any = None) -> None: Screen().onclick(fun, btn, add)
 def ontimer(fun: Any, t: int = 0) -> None: Screen().ontimer(fun, t)
 def textinput(t: str, p: str) -> Optional[str]: return Screen().textinput(t, p)
 def numinput(t: str, p: str, default: Any = None, minval: Any = None, maxval: Any = None) -> Optional[float]: return Screen().numinput(t, p, default, minval, maxval)

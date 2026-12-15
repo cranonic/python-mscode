@@ -176,6 +176,7 @@ class _Scheduler:
         self._running = False
         self._destroyed = False
         self._canvases: List["Canvas"] = []
+        self._last_frame_time = 0.0
         self._server = get_server(mode="turtle")
         self._server.add_event_listener(self._on_server_message)
 
@@ -250,7 +251,16 @@ class _Scheduler:
             time.sleep(0.03)
             self.drain_events()
         self.run_due_timers()
+        had_ops = self._server.has_pending_ops()
         self._server.flush()
+        if had_ops and self._server.interactive_session and not self._destroyed and not self._server.stop_requested:
+            now = time.monotonic()
+            min_gap = 0.014 / max(0.1, self._server.speed_multiplier)
+            elapsed = now - self._last_frame_time
+            if elapsed < min_gap:
+                # Pass unscaled remaining seconds because sleep_with_events divides by speed_multiplier
+                self.sleep_with_events((min_gap - elapsed) * max(0.1, self._server.speed_multiplier))
+            self._last_frame_time = time.monotonic()
 
     def mainloop(self) -> None:
         if self._server.headless_sink:

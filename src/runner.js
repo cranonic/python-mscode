@@ -404,6 +404,9 @@ export function createPythonRunner({
     }
 
     // Managed display run via tasks.execute (clean process-group kill, output channel + missing-module detection)
+    const outChannel = window.createOutputChannel?.('Python');
+    outChannel?.appendLine?.(`\n[Running] ${runCtx.fileName} (backend: ${backend})`);
+
     const envVars = {
       MSCODE_DISPLAY_ENABLED: '1',
       MSCODE_DISPLAY_TITLE: runCtx.fileName,
@@ -457,6 +460,20 @@ export function createPythonRunner({
         taskHandle.terminate?.();
         stopActiveRun();
       },
+      onDisplayOpened: (hs) => {
+        setProgress?.(null);
+        outChannel?.appendLine?.(`[Display] Opened "${hs?.title || runCtx.fileName}" (${hs?.url || hs?.mode || 'ready'})`);
+      },
+      onDisplayWaitTimeout: () => {
+        if (activeRun === runRecord) {
+          setProgress?.('Running Python…');
+        }
+      },
+      onDisplayError: (err) => {
+        setProgress?.(null);
+        outChannel?.appendLine?.(`[Display Error] ${err instanceof Error ? err.message : String(err)}`);
+        outChannel?.show?.(true);
+      },
     });
     displayCtrl.startWatching();
 
@@ -472,6 +489,10 @@ export function createPythonRunner({
       setProgress?.(null);
     }
     const exitCode = res?.exitCode ?? 0;
+    outChannel?.appendLine?.(`[Done] exited with code=${exitCode}`);
+    if (exitCode !== 0) {
+      outChannel?.show?.(true);
+    }
     displayCtrl.onProcessExit(exitCode);
 
     // If the runtime/linker failed on this backend, offer "Try on <other>" with session checkbox

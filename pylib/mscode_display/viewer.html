@@ -25,25 +25,48 @@ html, body {
 }
 #app { display: flex; flex-direction: column; width: 100%; height: 100%; }
 #toolbar {
-  display: flex; align-items: center; gap: 6px; padding: 6px 8px;
+  display: flex; align-items: center; gap: 10px; padding: 6px 12px;
   background: var(--ms-surface); border-bottom: 1px solid var(--ms-border);
   flex-shrink: 0; overflow-x: auto; scrollbar-width: none;
 }
 #toolbar::-webkit-scrollbar { display: none; }
 .btn {
-  min-width: 44px; min-height: 44px; padding: 0 10px;
-  border: 1px solid var(--ms-border); border-radius: 8px;
-  background: var(--ms-surface-2); color: var(--ms-fg);
-  font-size: 13px; font-weight: 500; cursor: pointer;
+  min-width: 38px; min-height: 40px; padding: 6px;
+  border: none; border-radius: 8px;
+  background: transparent; color: var(--ms-fg); opacity: 0.86;
+  font-family: inherit; font-size: 12px; font-weight: 500; cursor: pointer;
   display: inline-flex; align-items: center; justify-content: center; gap: 5px;
-  white-space: nowrap; flex-shrink: 0;
+  white-space: nowrap; flex-shrink: 0; outline: none;
+  will-change: transform;
+  transition:
+    transform 150ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    opacity 140ms ease,
+    color 140ms ease;
 }
-.btn:active { opacity: 0.8; }
-.btn-danger { background: color-mix(in srgb, var(--ms-danger) 18%, var(--ms-surface-2)); border-color: var(--ms-danger); color: var(--ms-danger); }
-.btn-accent { background: var(--ms-accent); border-color: var(--ms-accent); color: #fff; }
+.btn svg {
+  width: 18px; height: 18px; flex-shrink: 0; display: block;
+}
+.btn-label {
+  font-size: 11px; font-weight: 600; letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.btn:active {
+  opacity: 1;
+  transform: scale(1.14);
+}
+.btn:focus-visible {
+  outline: 2px solid var(--ms-accent);
+  outline-offset: 2px;
+}
+@media (hover: hover) {
+  .btn:hover { opacity: 1; }
+}
+.btn.is-active { color: var(--ms-accent); opacity: 1; }
+.btn-danger { color: var(--ms-danger); opacity: 0.92; }
+.btn-accent { color: var(--ms-accent); opacity: 1; font-weight: 600; }
 .spacer { flex: 1; min-width: 8px; }
 #status {
-  font-size: 12px; color: var(--ms-muted); padding: 0 6px; white-space: nowrap;
+  font-size: 12px; color: var(--ms-muted); padding: 0 4px; white-space: nowrap;
 }
 #status.done { color: var(--ms-success); font-weight: 600; }
 #stage {
@@ -67,11 +90,17 @@ canvas.layer {
 }
 #galleryNav {
   position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%);
-  display: none; align-items: center; gap: 8px; padding: 4px 8px;
-  background: var(--ms-surface); border: 1px solid var(--ms-border); border-radius: 10px;
+  display: none; align-items: center; gap: 10px; padding: 4px 10px;
+  background: color-mix(in srgb, var(--ms-surface) 92%, transparent);
+  backdrop-filter: blur(8px);
+  border-radius: 12px;
+}
+#galleryCounter {
+  font-size: 12px; font-weight: 500; color: var(--ms-muted);
+  font-variant-numeric: tabular-nums; min-width: 36px; text-align: center;
 }
 #keypad {
-  display: none; flex-shrink: 0; padding: 8px; gap: 6px;
+  display: none; flex-shrink: 0; padding: 8px 12px; gap: 10px;
   background: var(--ms-surface); border-top: 1px solid var(--ms-border);
   align-items: center; justify-content: center; flex-wrap: wrap;
 }
@@ -83,8 +112,9 @@ canvas.layer {
 #promptOverlay.open { display: flex; }
 #promptCard {
   width: 100%; max-width: 360px; background: var(--ms-surface);
-  border: 1px solid var(--ms-border); border-radius: 12px; padding: 16px;
-  display: flex; flex-direction: column; gap: 10px;
+  border-radius: 14px; padding: 16px;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
+  display: flex; flex-direction: column; gap: 12px;
 }
 #promptCard h3 { margin: 0; font-size: 15px; }
 #promptCard p { margin: 0; font-size: 13px; color: var(--ms-muted); }
@@ -92,24 +122,89 @@ canvas.layer {
   width: 100%; min-height: 44px; padding: 8px 10px; border-radius: 8px;
   border: 1px solid var(--ms-border); background: var(--ms-bg); color: var(--ms-fg); font-size: 14px;
 }
-#promptActions { display: flex; justify-content: flex-end; gap: 8px; }
+#promptActions { display: flex; justify-content: flex-end; gap: 10px; }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
+  .btn:active { transform: none; }
 }
 </style>
 </head>
 <body>
 <div id="app">
   <div id="toolbar" role="toolbar" aria-label="Display controls">
-    <button id="btnPause" class="btn" aria-label="Pause or resume" title="Pause / Resume">Pause</button>
-    <button id="btnSpeed" class="btn" aria-label="Playback speed" title="Speed">1x</button>
-    <button id="btnFit" class="btn" aria-label="Fit to view" title="Fit">Fit</button>
-    <button id="btnKeys" class="btn" aria-label="Toggle on-screen keys" title="Keys">Keys</button>
-    <button id="btnSavePng" class="btn" aria-label="Save PNG" title="Save PNG">PNG</button>
-    <button id="btnSaveSvg" class="btn" aria-label="Save SVG" title="Save SVG">SVG</button>
+    <button id="btnPause" class="btn" aria-label="Pause or resume" title="Pause / Resume">
+      <svg id="icoPause" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="6" y="4" width="4" height="16" rx="1"></rect>
+        <rect x="14" y="4" width="4" height="16" rx="1"></rect>
+      </svg>
+      <svg id="icoPlay" style="display:none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <polygon points="6 4 20 12 6 20 6 4"></polygon>
+      </svg>
+    </button>
+
+    <button id="btnSpeed" class="btn" aria-label="Playback speed" title="Playback Speed">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <polygon points="13 19 22 12 13 5 13 19"></polygon>
+        <polygon points="2 19 11 12 2 5 2 19"></polygon>
+      </svg>
+      <span id="speedText" class="btn-label">1x</span>
+    </button>
+
+    <button id="btnFit" class="btn" aria-label="Fit to view" title="Fit to View">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M3 7V5a2 2 0 0 1 2-2h2"></path>
+        <path d="M17 3h2a2 2 0 0 1 2 2v2"></path>
+        <path d="M21 17v2a2 2 0 0 1-2 2h-2"></path>
+        <path d="M7 21H5a2 2 0 0 1-2-2v-2"></path>
+        <circle cx="12" cy="12" r="2"></circle>
+      </svg>
+    </button>
+
+    <button id="btnKeys" class="btn" aria-label="Toggle on-screen keys" title="On-Screen Keys">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="2" y="5" width="20" height="14" rx="2"></rect>
+        <path d="M6 9h.01"></path>
+        <path d="M10 9h.01"></path>
+        <path d="M14 9h.01"></path>
+        <path d="M18 9h.01"></path>
+        <path d="M8 13h.01"></path>
+        <path d="M12 13h.01"></path>
+        <path d="M16 13h.01"></path>
+        <path d="M7 16h10"></path>
+      </svg>
+    </button>
+
+    <button id="btnSavePng" class="btn" aria-label="Save PNG" title="Save PNG">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="3" y="3" width="18" height="18" rx="2"></rect>
+        <circle cx="9" cy="9" r="2"></circle>
+        <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"></path>
+      </svg>
+      <span class="btn-label">PNG</span>
+    </button>
+
+    <button id="btnSaveSvg" class="btn" aria-label="Save SVG" title="Save SVG">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+        <polyline points="7 10 12 15 17 10"></polyline>
+        <line x1="12" y1="15" x2="12" y2="3"></line>
+      </svg>
+      <span class="btn-label">SVG</span>
+    </button>
+
     <span class="spacer"></span>
     <span id="status" role="status" aria-live="polite">Connecting…</span>
-    <button id="btnStop" class="btn btn-danger" aria-label="Stop program" title="Stop">Stop</button>
+
+    <button id="btnStop" class="btn btn-danger" aria-label="Stop program" title="Stop">
+      <svg id="icoStop" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="9"></circle>
+        <rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor" stroke="none"></rect>
+      </svg>
+      <svg id="icoDoneClose" style="display:none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M18 6 6 18"></path>
+        <path d="m6 6 12 12"></path>
+      </svg>
+    </button>
   </div>
 
   <div id="stage">
@@ -121,20 +216,40 @@ canvas.layer {
     <div id="galleryWrap">
       <img id="galleryImg" alt="Python figure output" />
       <div id="galleryNav">
-        <button id="btnPrev" class="btn" aria-label="Previous figure">Prev</button>
+        <button id="btnPrev" class="btn" aria-label="Previous figure" title="Previous">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="15 18 9 12 15 6"></polyline>
+          </svg>
+        </button>
         <span id="galleryCounter">1 / 1</span>
-        <button id="btnNext" class="btn" aria-label="Next figure">Next</button>
+        <button id="btnNext" class="btn" aria-label="Next figure" title="Next">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="9 18 15 12 9 6"></polyline>
+          </svg>
+        </button>
       </div>
     </div>
   </div>
 
   <div id="keypad" role="group" aria-label="On-screen keyboard controls">
-    <button class="btn" data-key="Up" aria-label="Up arrow">↑</button>
-    <button class="btn" data-key="Down" aria-label="Down arrow">↓</button>
-    <button class="btn" data-key="Left" aria-label="Left arrow">←</button>
-    <button class="btn" data-key="Right" aria-label="Right arrow">→</button>
-    <button class="btn" data-key="space" aria-label="Space">Space</button>
-    <button class="btn" data-key="Return" aria-label="Enter">Enter</button>
+    <button class="btn" data-key="Up" aria-label="Up arrow" title="Up">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg>
+    </button>
+    <button class="btn" data-key="Down" aria-label="Down arrow" title="Down">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+    </button>
+    <button class="btn" data-key="Left" aria-label="Left arrow" title="Left">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+    </button>
+    <button class="btn" data-key="Right" aria-label="Right arrow" title="Right">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+    </button>
+    <button class="btn" data-key="space" aria-label="Space" title="Space">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 17v1c0 .5-.5 1-1 1H3c-.5 0-1-.5-1-1v-1"/></svg>
+    </button>
+    <button class="btn" data-key="Return" aria-label="Enter" title="Enter">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 10 4 15 9 20"/><path d="M20 4v7a4 4 0 0 1-4 4H4"/></svg>
+    </button>
   </div>
 </div>
 
@@ -173,12 +288,17 @@ canvas.layer {
   const elGalleryCounter = document.getElementById('galleryCounter');
   const elKeypad = document.getElementById('keypad');
   const btnPause = document.getElementById('btnPause');
+  const icoPause = document.getElementById('icoPause');
+  const icoPlay = document.getElementById('icoPlay');
   const btnSpeed = document.getElementById('btnSpeed');
+  const speedText = document.getElementById('speedText');
   const btnFit = document.getElementById('btnFit');
   const btnKeys = document.getElementById('btnKeys');
   const btnSavePng = document.getElementById('btnSavePng');
   const btnSaveSvg = document.getElementById('btnSaveSvg');
   const btnStop = document.getElementById('btnStop');
+  const icoStop = document.getElementById('icoStop');
+  const icoDoneClose = document.getElementById('icoDoneClose');
   const btnPrev = document.getElementById('btnPrev');
   const btnNext = document.getElementById('btnNext');
 
@@ -229,6 +349,21 @@ canvas.layer {
     } catch {}
   }
 
+  function triggerSoftHaptic() {
+    notifyHost({ type: 'haptic', style: 'soft' });
+    try {
+      if (navigator.vibrate) navigator.vibrate(4);
+    } catch {}
+  }
+
+  // Android tactile haptic feedback on every button press
+  document.addEventListener('pointerdown', (ev) => {
+    const btn = ev.target && ev.target.closest ? ev.target.closest('.btn') : null;
+    if (!btn || btn.disabled) return;
+    if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+    triggerSoftHaptic();
+  });
+
   window.addEventListener('message', (ev) => {
     const data = ev.data;
     if (!data || typeof data !== 'object') return;
@@ -264,6 +399,7 @@ canvas.layer {
     btnKeys.style.display = mode === 'turtle' ? 'inline-flex' : 'none';
     if (mode === 'gallery') {
       elKeypad.classList.remove('open');
+      btnKeys.classList.remove('is-active');
       renderGallery();
     } else {
       resizeCanvases();
@@ -416,7 +552,6 @@ canvas.layer {
     if (dirtyScene) {
       applyTransform(drawCtx, dpr);
       applyTransform(turtleCtx, dpr);
-      // Draw static items on drawLayer and last-ordered turtle polygons on turtleLayer
       for (let i = 0; i < order.length; i++) {
         const item = items.get(order[i]);
         if (!item) continue;
@@ -571,18 +706,24 @@ canvas.layer {
   // Controls
   btnPause.addEventListener('click', () => {
     paused = !paused;
-    btnPause.textContent = paused ? 'Resume' : 'Pause';
+    icoPause.style.display = paused ? 'none' : 'block';
+    icoPlay.style.display = paused ? 'block' : 'none';
+    btnPause.classList.toggle('is-active', paused);
+    btnPause.setAttribute('aria-label', paused ? 'Resume' : 'Pause');
+    btnPause.title = paused ? 'Resume' : 'Pause';
     sendEvent({ t: 'control', action: paused ? 'pause' : 'resume' });
   });
   btnSpeed.addEventListener('click', () => {
     speedIdx = (speedIdx + 1) % speeds.length;
     const sp = speeds[speedIdx];
-    btnSpeed.textContent = sp + 'x';
+    speedText.textContent = sp + 'x';
+    btnSpeed.classList.toggle('is-active', sp !== 1);
     sendEvent({ t: 'control', action: 'speed', value: sp });
   });
   btnFit.addEventListener('click', fitView);
   btnKeys.addEventListener('click', () => {
-    elKeypad.classList.toggle('open');
+    const isOpen = elKeypad.classList.toggle('open');
+    btnKeys.classList.toggle('is-active', isOpen);
     setTimeout(resizeCanvases, 30);
   });
   btnStop.addEventListener('click', () => {
@@ -676,7 +817,6 @@ canvas.layer {
       const rect = elCanvasWrap.getBoundingClientRect();
       const px = ev.clientX - rect.left;
       const py = ev.clientY - rect.top;
-      // Convert viewport pixel -> logical turtle canvas screen coords (0..logicalW, 0..logicalH)
       const lx = (px - viewTx) / viewScale + logicalW / 2;
       const ly = (py - viewTy) / viewScale + logicalH / 2;
       sendEvent({ t: 'event', kind: 'click', button: ev.button === 2 ? 3 : 1, x: lx, y: ly });
@@ -750,8 +890,11 @@ canvas.layer {
       finished = true;
       elStatus.textContent = 'Finished';
       elStatus.classList.add('done');
-      btnStop.textContent = 'Close';
+      icoStop.style.display = 'none';
+      icoDoneClose.style.display = 'block';
       btnStop.classList.remove('btn-danger');
+      btnStop.setAttribute('aria-label', 'Close');
+      btnStop.title = 'Close';
       es.close();
       notifyHost({ type: 'finished' });
     }
@@ -763,6 +906,10 @@ canvas.layer {
     sendEvent({ t: 'heartbeat' });
   }, 2000);
 
+  if (typeof ResizeObserver !== 'undefined') {
+    const ro = new ResizeObserver(() => resizeCanvases());
+    ro.observe(elCanvasWrap);
+  }
   window.addEventListener('resize', resizeCanvases);
   window.addEventListener('beforeunload', () => {
     if (!finished) sendEvent({ t: 'closed' });

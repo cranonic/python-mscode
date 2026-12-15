@@ -83,8 +83,8 @@
     "description": "Choose whether the Display window opens full-screen (page) or as a centered dialog.",
     "enum": ["auto", "modal", "page"],
     "enumDescriptions": [
-      "Full-screen page on phones and large dialog on tablets/desktops.",
-      "Always open as a large centered dialog.",
+      "Remember your last toggled mode (defaults to popup modal).",
+      "Always open as a popup modal dialog.",
       "Always open as a full-screen page."
     ]
   },

@@ -103,6 +103,13 @@ class DisplayServer:
         self._stopped = False
         self._bye_sent = False
         self._client_connected_once = False
+        self._client_connected_event = threading.Event()
+        self._waited_for_client = False
+        self._interactive_session = (
+            bool(os.environ.get("MSCODE_DISPLAY_HANDSHAKE_FILE"))
+            and not self.headless_sink
+            and not self.no_watchdog
+        )
         self._last_heartbeat = time.monotonic()
         self._start_time = time.monotonic()
         self._paused = False
@@ -116,6 +123,26 @@ class DisplayServer:
         self._flush_thread: Optional[threading.Thread] = None
         self._watchdog_thread: Optional[threading.Thread] = None
         self._viewer_html = _read_viewer_html()
+
+    @property
+    def interactive_session(self) -> bool:
+        return self._interactive_session
+
+    def has_pending_ops(self) -> bool:
+        with self._lock:
+            return bool(self._pending_ops)
+
+    def wait_for_initial_client(self, timeout: float = 2.5) -> bool:
+        """Wait briefly for the viewer iframe to attach to /stream before animating."""
+        if not self._interactive_session or self._stopped or self._stop_requested.is_set():
+            return True
+        if self._client_connected_event.is_set():
+            return True
+        with self._lock:
+            if self._waited_for_client:
+                return self._client_connected_event.is_set()
+            self._waited_for_client = True
+        return self._client_connected_event.wait(timeout=max(0.0, timeout))
 
     @property
     def paused(self) -> bool:
@@ -379,6 +406,7 @@ class DisplayServer:
                 client.push(self._format_sse(frame))
             if self._bye_sent:
                 client.push(self._format_sse({"v": PROTOCOL_VERSION, "t": "bye"}))
+        self._client_connected_event.set()
         return client
 
     def _unregister_client(self, client: _ClientStream) -> None:
@@ -461,6 +489,8 @@ class DisplayServer:
                 ev.set()
 
     def push_op(self, op: Dict[str, Any]) -> None:
+        if op.get("op") != "canvas":
+            self.wait_for_initial_client()
         with self._lock:
             if op.get("op") == "clear":
                 self._snapshot_ops.clear()

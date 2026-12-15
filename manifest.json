@@ -1,5 +1,5 @@
 {
-  "id": "ms-python.python",
+  "id": "language-support.python",
   "name": "Python Language",
   "description": "IntelliSense, linting, Turtle/Matplotlib/Pillow Display Window, Package Profiles, and Python Doctor for Mono Studio.",
   "version": "1.1.0",
