@@ -623,10 +623,29 @@ class DisplayServer:
     def _on_process_exit(self) -> None:
         if self._stopped:
             return
+        # Fast-exiting scripts (matplotlib plt.show(), PIL Image.show(), short turtle
+        # without done()) reach EOF before the host finishes polling the handshake
+        # and attaching the viewer SSE stream. Wait for the first client so the
+        # viewer reliably receives hello + frames/ops + bye.
+        if (
+            not self.headless_sink
+            and self._interactive_session
+            and not self._client_connected_event.is_set()
+            and not self._stop_requested.is_set()
+        ):
+            self._client_connected_event.wait(timeout=15.0)
         self.send_bye()
-        # Brief grace period so SSE client receives final batch + bye before socket closes
-        if not self.headless_sink and self._clients:
-            time.sleep(0.18)
+        # Brief grace period so connected SSE clients receive final batch + bye
+        # before the socket closes.
+        if not self.headless_sink and self._client_connected_event.is_set():
+            deadline = time.monotonic() + 0.5
+            min_until = time.monotonic() + 0.15
+            while time.monotonic() < deadline:
+                with self._lock:
+                    has_clients = bool(self._clients)
+                if not has_clients and time.monotonic() >= min_until:
+                    break
+                time.sleep(0.05)
         self.stop(send_bye=False)
 
     def stop(self, send_bye: bool = True) -> None:

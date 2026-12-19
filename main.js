@@ -268,13 +268,73 @@ export function activate(context) {
     });
   });
 
+  const switchBackendCmd = commands.registerCommand('python.switchBackend', async () => {
+    const activeBackend = resolvePythonBackend(getSetting, terminalSwitch);
+    const pyOverride = terminalSwitch?.getSessionOverride?.('.py') || null;
+    const pkgSetting = getSetting('python.packages.backend', 'auto');
+    const items = [
+      {
+        id: 'native',
+        label: 'Android (Native)',
+        leftIcon: 'device-mobile',
+        description:
+          activeBackend === 'native'
+            ? 'Active — Run .py files & install packages on Native Termux'
+            : 'Switch .py runs & packages back to Android Native Termux',
+      },
+      {
+        id: 'proot',
+        label: 'Linux (Alpine)',
+        leftIcon: 'terminal',
+        description:
+          activeBackend === 'proot'
+            ? 'Active — Run .py files & install packages in Alpine Linux'
+            : 'Switch .py runs & packages to Alpine Linux (proot)',
+      },
+      {
+        id: 'reset',
+        label: 'Follow Global Default Terminal',
+        leftIcon: 'refresh',
+        description:
+          pyOverride || pkgSetting !== 'auto'
+            ? `Clear overrides (session: ${pyOverride || 'none'}, packages: ${pkgSetting})`
+            : 'Already following global terminal default',
+      },
+    ];
+
+    const picked = await window.showQuickPick?.(items, {
+      placeHolder: `Python Terminal Backend (current: ${activeBackend === 'native' ? 'Android Native' : 'Linux Alpine'})`,
+    });
+    if (!picked) return;
+
+    if (picked.id === 'native') {
+      terminalSwitch?.setSessionOverride?.('.py', 'native');
+      if (pkgSetting === 'alpine' || pkgSetting === 'proot') {
+        settingsApi.update('python.packages.backend', 'auto');
+      }
+      window.showInformationMessage?.('Python (.py) files will now run on Android (Native).');
+    } else if (picked.id === 'proot') {
+      terminalSwitch?.setSessionOverride?.('.py', 'proot');
+      if (pkgSetting === 'native') {
+        settingsApi.update('python.packages.backend', 'auto');
+      }
+      window.showInformationMessage?.('Python (.py) files will now run on Linux (Alpine).');
+    } else if (picked.id === 'reset') {
+      terminalSwitch?.clearSessionOverride?.('.py');
+      settingsApi.update('python.packages.backend', 'auto');
+      window.showInformationMessage?.('Python backend overrides cleared — following global default terminal.');
+    }
+  });
+
   const lspActionsCmd = commands.registerCommand('python.lspActions', async () => {
+    const activeBackend = resolvePythonBackend(getSetting, terminalSwitch);
     const items = [
       runner.isRunning()
         ? { id: 'stopRun', label: 'Stop Running Python Script', leftIcon: 'debug-stop', description: 'Terminate active Python process' }
         : { id: 'run', label: 'Run Python File', leftIcon: 'play', description: 'Run active file in terminal (auto-opens Display when needed)' },
       { id: 'runDisplay', label: 'Run in Display Window', leftIcon: 'preview', description: 'Run with Turtle / Matplotlib / Pillow Display enabled' },
       { id: 'runInteractive', label: 'Run and Keep Interactive', leftIcon: 'terminal', description: 'Run with python -i and keep >>> prompt open' },
+      { id: 'switchBackend', label: 'Switch / Reset Terminal Backend…', leftIcon: 'terminal', description: `Current: ${activeBackend === 'native' ? 'Android (Native)' : 'Linux (Alpine)'}` },
       { id: 'packages', label: 'Install Package Profiles…', leftIcon: 'package', description: 'Data Science, Image (Pillow), Crypto & Web, Pure-Python' },
       { id: 'doctor', label: 'Run Python Doctor', leftIcon: 'pulse', description: 'Check interpreter, imports, and display health' },
       { id: 'restart', label: 'Restart Python Server', leftIcon: 'refresh', description: 'Restart Pyright language server' },
@@ -292,6 +352,7 @@ export function activate(context) {
       stopRun: 'python.stopRun',
       runDisplay: 'python.runInDisplay',
       runInteractive: 'python.runInteractive',
+      switchBackend: 'python.switchBackend',
       packages: 'python.installPackageProfile',
       doctor: 'python.runDoctor',
       restart: 'python.restartServer',
@@ -355,6 +416,7 @@ export function activate(context) {
     stopRunCmd,
     runDisplayCmd,
     runInteractiveCmd,
+    switchBackendCmd,
     installProfileCmd,
     doctorCmd,
   );

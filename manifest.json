@@ -2,7 +2,7 @@
   "id": "language-support.python",
   "name": "Python Language",
   "description": "IntelliSense, linting, Turtle/Matplotlib/Pillow Display Window, Package Profiles, and Python Doctor for Mono Studio.",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "category": "Language Support",
   "tags": ["python", "linting", "debugging", "pyright", "turtle", "matplotlib", "pillow"],
   "activates": ["python", "py"],
@@ -33,6 +33,7 @@
       { "id": "python.runInDisplay", "title": "Python: Run in Display Window", "icon": "preview" },
       { "id": "python.runInteractive", "title": "Python: Run and Keep Interactive", "icon": "terminal" },
       { "id": "python.installPackageProfile", "title": "Python: Install Package Profiles", "icon": "package" },
+      { "id": "python.switchBackend", "title": "Python: Switch / Reset Terminal Backend", "icon": "terminal" },
       { "id": "python.runDoctor", "title": "Python: Run Doctor", "icon": "pulse" }
     ],
     "configuration": "settings.json"

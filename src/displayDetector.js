@@ -126,7 +126,7 @@ export function resolveMissingModule(moduleName) {
  */
 export function detectPipNativeCompileFailure(outputText) {
   if (typeof outputText !== 'string' || !outputText) return null;
-  const compileIndicators = /(Failed building wheel|Could not build wheels|command 'gcc' failed|Cargo, the Rust package manager|metadata-generation-failed)/i;
+  const compileIndicators = /(Failed building wheel|Could not build wheels|command 'gcc' failed|Cargo, the Rust package manager|metadata-generation-failed|iconv is required|Problem while running initial CMake|meson\.build|ninja-build)/i;
   if (!compileIndicators.test(outputText)) return null;
 
   const pkgMatches = [

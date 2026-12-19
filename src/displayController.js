@@ -41,6 +41,9 @@ export function createDisplayController({
   let polling = true;
   let pollTimer = null;
   let disposed = false;
+  let opened = false;
+  let processFinished = false;
+  let inFlight = false;
 
   const stopPolling = () => {
     polling = false;
@@ -156,6 +159,7 @@ export function createDisplayController({
         } else if (msg.type === 'saveFile') {
           void saveExportedFile(msg);
         } else if (msg.type === 'finished') {
+          processFinished = true;
           if (autoClose === 'onSuccess') {
             activeModal?.close?.();
           } else {
@@ -170,7 +174,7 @@ export function createDisplayController({
 
       activeModal.onDidClose(({ reason }) => {
         activeModal = null;
-        if (reason === 'user' || reason === 'back') {
+        if (!processFinished && (reason === 'user' || reason === 'back')) {
           onStopRequested?.();
         }
       });
@@ -187,8 +191,9 @@ export function createDisplayController({
     const startedAt = Date.now();
     let notifiedWaitTimeout = false;
 
-    const tick = async () => {
-      if (!polling || disposed) return;
+    const tryPollOnce = async () => {
+      if (inFlight || disposed || opened) return false;
+      inFlight = true;
       let out = '';
       try {
         const check = tasks.execute(
@@ -199,22 +204,32 @@ export function createDisplayController({
         await check.result;
       } catch {
         // retry on next tick
+      } finally {
+        inFlight = false;
       }
-      if (!polling || disposed) return;
+      if (disposed || opened) return opened;
       const trimmed = out.trim();
       const jsonStart = trimmed.indexOf('{');
       if (jsonStart >= 0) {
         try {
           const parsed = JSON.parse(trimmed.slice(jsonStart));
           if (parsed && parsed.v === 1) {
+            opened = true;
             stopPolling();
             openForHandshake(parsed);
-            return;
+            return true;
           }
         } catch {
           // handshake file still being written
         }
       }
+      return false;
+    };
+
+    const tick = async () => {
+      if (!polling || disposed || opened) return;
+      const found = await tryPollOnce();
+      if (found || !polling || disposed || opened) return;
       if (!notifiedWaitTimeout && Date.now() - startedAt > 8000) {
         notifiedWaitTimeout = true;
         onDisplayWaitTimeout?.();
@@ -227,6 +242,7 @@ export function createDisplayController({
   return {
     startWatching,
     onProcessExit(exitCode) {
+      processFinished = true;
       stopPolling();
       const autoClose = getSetting('python.display.autoClose', 'never');
       const keepOpen = getSetting('python.display.keepOpenAfterExit', true);

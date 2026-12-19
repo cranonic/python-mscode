@@ -192,6 +192,7 @@ export function createPythonRunner({
     if (resolved.profileId) {
       await installPackageProfile({
         profileId: resolved.profileId,
+        requestedModule: moduleName,
         window,
         tasks,
         settingsApi,
@@ -339,10 +340,13 @@ export function createPythonRunner({
     if (keepInteractive || (!enableDisplay && typeof window.createTerminal === 'function')) {
       const termName = backend === 'native' ? 'Python (Native)' : 'Python';
       let terminal = window.terminals?.find?.(
-        (t) => t.name === termName && (!t.execType || t.execType === backend),
+        (t) =>
+          t.name === termName &&
+          (!(t.execMode ?? t.creationOptions?.execMode) ||
+            (t.execMode ?? t.creationOptions?.execMode) === backend),
       );
       if (!terminal) {
-        terminal = window.createTerminal({ name: termName, execType: backend });
+        terminal = window.createTerminal({ name: termName, execMode: backend });
       }
       terminal.show();
 
@@ -357,6 +361,7 @@ export function createPythonRunner({
         envExports.push('MSCODE_DISPLAY_ENABLED=1');
         envExports.push(`MSCODE_DISPLAY_TITLE=${quotePosix(runCtx.fileName)}`);
         envExports.push(`MSCODE_DISPLAY_HANDSHAKE_FILE="${handshakePath}"`);
+        envExports.push(`MSCODE_DISPLAY_KEEP_OPEN_AFTER_EXIT=${getSetting('python.display.keepOpenAfterExit', true) ? '1' : '0'}`);
         envExports.push(`MSCODE_DISPLAY_TURTLE=${quotePosix(getSetting('python.display.turtle', 'web'))}`);
         envExports.push(`MSCODE_DISPLAY_MPL=${quotePosix(getSetting('python.display.matplotlib', 'modal'))}`);
         envExports.push(`MSCODE_DISPLAY_PILLOW=${quotePosix(getSetting('python.display.pillow', 'modal'))}`);
@@ -410,6 +415,7 @@ export function createPythonRunner({
     const envVars = {
       MSCODE_DISPLAY_ENABLED: '1',
       MSCODE_DISPLAY_TITLE: runCtx.fileName,
+      MSCODE_DISPLAY_KEEP_OPEN_AFTER_EXIT: getSetting('python.display.keepOpenAfterExit', true) ? '1' : '0',
       MSCODE_DISPLAY_TURTLE: String(getSetting('python.display.turtle', 'web')),
       MSCODE_DISPLAY_MPL: String(getSetting('python.display.matplotlib', 'modal')),
       MSCODE_DISPLAY_PILLOW: String(getSetting('python.display.pillow', 'modal')),
@@ -426,9 +432,6 @@ export function createPythonRunner({
       `export MSCODE_DISPLAY_HANDSHAKE_FILE="${handshakePath}"`,
       `export PYTHONPATH="${pyPathParts.join(':')}\${PYTHONPATH:+:\$PYTHONPATH}"`,
       `sh -c ${quotePosix(pythonSelector)} _ -u ${quotePosix(runCtx.filePath)}`,
-      'RC=$?',
-      `rm -f "${handshakePath}"`,
-      'exit $RC',
     ].join('; ');
 
     let capturedOut = '';
@@ -494,6 +497,15 @@ export function createPythonRunner({
       outChannel?.show?.(true);
     }
     displayCtrl.onProcessExit(exitCode);
+    try {
+      tasks.execute(`rm -f "${handshakePath}"`, () => {}, {
+        cwd: '/',
+        channel: false,
+        execType: backend,
+      });
+    } catch {
+      // ignore cleanup failure
+    }
 
     // If the runtime/linker failed on this backend, offer "Try on <other>" with session checkbox
     const isEnvFailure =

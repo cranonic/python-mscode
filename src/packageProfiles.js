@@ -4,13 +4,14 @@ export const PACKAGE_PROFILES = [
   {
     id: 'data-science',
     name: 'Data Science',
-    description: 'NumPy, Pandas, and Matplotlib (prebuilt system packages)',
+    description: 'NumPy, Matplotlib (+ Pandas on Alpine)',
     sizeEstimate: '~95 MB',
     minDiskMb: 200,
     alpinePackages: ['py3-numpy', 'py3-pandas', 'py3-matplotlib'],
     optionalAlpinePackages: ['py3-scipy'],
     nativePackages: ['python-numpy', 'matplotlib'],
     importTest: 'import numpy, pandas, matplotlib; print("OK: data-science")',
+    nativeImportTest: 'import numpy, matplotlib; print("OK: data-science (native)")',
   },
   {
     id: 'image',
@@ -192,6 +193,7 @@ export async function offerAlpineFallback(window, settingsApi) {
  */
 export async function installPackageProfile({
   profileId,
+  requestedModule,
   window,
   tasks,
   settingsApi,
@@ -206,7 +208,7 @@ export async function installPackageProfile({
     return { ok: false, code: 'UNKNOWN_PROFILE' };
   }
 
-  const backend = resolvePythonBackend(getSetting, terminalSwitch);
+  let backend = resolvePythonBackend(getSetting, terminalSwitch);
 
   // Pure-Python pip profile works in project venv on Alpine (and native when pip exists)
   if (profile.pipPackages && profile.pipPackages.length > 0) {
@@ -223,23 +225,67 @@ export async function installPackageProfile({
     });
   }
 
-  // Native Termux system packages are gated on Android plan PR 1 -> offer Alpine fallback
-  if (backend === 'native') {
+  const hasNativePackages = Array.isArray(profile.nativePackages) && profile.nativePackages.length > 0;
+  const nativeMissingModule = requestedModule === 'pandas' || requestedModule === 'scipy';
+
+  // Only gate Native -> Alpine when the requested package is unavailable in Termux main (e.g. pandas/scipy)
+  if (backend === 'native' && (!hasNativePackages || nativeMissingModule)) {
     const switched = await offerAlpineFallback(window, settingsApi);
     if (!switched) return { ok: false, code: 'NATIVE_GATED' };
+    backend = 'proot';
   }
 
   const channel = 'Python Packages';
   setProgress?.(`Checking ${profile.name}…`);
 
   // 1. Disk-space precheck
-  const freeMb = await checkFreeDiskMb(tasks, 'proot');
+  const freeMb = await checkFreeDiskMb(tasks, backend);
   if (freeMb !== null && freeMb < profile.minDiskMb) {
     setProgress?.(null);
     window.showErrorMessage?.(
       `Not enough free storage to install ${profile.name} (need ~${profile.minDiskMb} MB, ${freeMb} MB free).`,
     );
     return { ok: false, code: 'DISK_FULL' };
+  }
+
+  // Native Termux fast prebuilt .deb path (e.g. matplotlib, python-numpy, python-pillow)
+  if (backend === 'native') {
+    setProgress?.(`Installing ${profile.name} (Native)…`);
+    const nativeList = profile.nativePackages;
+    const installCmd = `pkg install -y ${nativeList.join(' ')}`;
+    const installHandle = tasks.execute(installCmd, () => {}, {
+      cwd: workspacePath || '/',
+      channel,
+      execType: 'native',
+    });
+    const installRes = await installHandle.result;
+    if (installRes?.exitCode !== 0) {
+      setProgress?.(null);
+      window.showErrorMessage?.(`Failed to install ${profile.name} on Native. Check the "${channel}" Output panel for details.`);
+      return { ok: false, code: 'INSTALL_FAILED' };
+    }
+
+    const importExpr = profile.nativeImportTest || profile.importTest;
+    setProgress?.(`Verifying ${profile.name}…`);
+    let testOut = '';
+    const quotedImport = importExpr.replace(/'/g, `'\\''`);
+    const testHandle = tasks.execute(
+      `(python3 -c '${quotedImport}' || python -c '${quotedImport}')`,
+      (d) => { testOut += d; },
+      { cwd: workspacePath || '/', channel, execType: 'native' },
+    );
+    const testRes = await testHandle.result;
+    setProgress?.(null);
+
+    if (testRes?.exitCode === 0) {
+      window.showInformationMessage?.(`${profile.name} installed and verified on Android (Native).`);
+      return { ok: true, available: nativeList, missing: [], backend: 'native' };
+    }
+
+    window.showWarningMessage?.(
+      `${profile.name} installed, but import verification reported an issue. Check the "${channel}" Output panel.`,
+    );
+    return { ok: false, code: 'IMPORT_FAILED', output: testOut, backend: 'native' };
   }
 
   // 2. Verify package names against live Alpine apk index
@@ -286,13 +332,13 @@ export async function installPackageProfile({
 
   if (testRes?.exitCode === 0) {
     window.showInformationMessage?.(`${profile.name} installed and verified.`);
-    return { ok: true, available, missing };
+    return { ok: true, available, missing, backend: 'proot' };
   }
 
   window.showWarningMessage?.(
     `${profile.name} installed, but import verification reported an issue. Check the "${channel}" Output panel.`,
   );
-  return { ok: false, code: 'IMPORT_FAILED', output: testOut };
+  return { ok: false, code: 'IMPORT_FAILED', output: testOut, backend: 'proot' };
 }
 
 /**

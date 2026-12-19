@@ -276,8 +276,65 @@ for i in range(6):
                 self.assertTrue(saw_bye, "Did not receive bye event over SSE")
                 self.assertGreaterEqual(ops_batches, 3, f"Expected incremental animated ops batches, got {ops_batches}")
             finally:
-                proc.wait(timeout=10)
-            self.assertEqual(proc.returncode, 0, proc.stderr.read() if proc.stderr else "")
+                _, stderr_data = proc.communicate(timeout=10)
+            self.assertEqual(proc.returncode, 0, stderr_data)
+
+    def test_fast_exiting_gallery_waits_for_delayed_sse_client(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            hs_file = Path(tmp) / "hs_gallery.json"
+            script = Path(tmp) / "fast_plot.py"
+            script.write_text(
+                """
+from mscode_display import get_server
+srv = get_server(mode="gallery", title="Fast Matplotlib")
+srv.send_frame("iVBORw0KGgo=", 100, 80, label="Figure 1")
+# Script reaches EOF immediately after send_frame without sleeping!
+""",
+                encoding="utf-8",
+            )
+            env = dict(os.environ)
+            env["PYTHONPATH"] = PYLIB_DIR
+            env["MSCODE_DISPLAY_ENABLED"] = "1"
+            env["MSCODE_DISPLAY_HANDSHAKE_FILE"] = str(hs_file)
+            env.pop("MSCODE_DISPLAY_NO_WATCHDOG", None)
+
+            proc = subprocess.Popen(
+                [sys.executable, str(script)],
+                env=env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            try:
+                deadline = time.monotonic() + 5.0
+                while not hs_file.exists() and time.monotonic() < deadline:
+                    time.sleep(0.02)
+                self.assertTrue(hs_file.exists(), "Handshake file was not created")
+                # Simulate realistic Android proot polling + WebView open delay (350ms)
+                time.sleep(0.35)
+                self.assertIsNone(proc.poll(), "Process exited before delayed SSE viewer connected")
+
+                hs = json.loads(hs_file.read_text(encoding="utf-8"))
+                port = hs["port"]
+                token = hs["url"].split("?t=")[1]
+
+                received = []
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/stream?t={token}", timeout=8) as resp:
+                    for raw_line in resp:
+                        line = raw_line.decode("utf-8", errors="ignore").strip()
+                        if not line.startswith("data: "):
+                            continue
+                        msg = json.loads(line[6:])
+                        received.append(msg.get("t"))
+                        if msg.get("t") == "bye":
+                            break
+
+                self.assertIn("hello", received)
+                self.assertIn("frame", received)
+                self.assertIn("bye", received)
+            finally:
+                _, stderr_data = proc.communicate(timeout=10)
+            self.assertEqual(proc.returncode, 0, stderr_data)
 
 
 if __name__ == "__main__":
